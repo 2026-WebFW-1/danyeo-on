@@ -65,6 +65,6 @@ export function formatPassportStats({
     { label: 'HOURS', value: format(flightHours), note: '기내에서' },
     { label: 'DAYS AWAY', value: format(nightsAway), note: '집 밖에서 잔 날' },
     { label: 'COUNTRIES', value: format(countries), note: `${format(cities)}개 도시` },
-    { label: 'PHOTOS', value: format(photos), note: '위치 기록된 사진' },
+    { label: 'PHOTOS', value: format(photos), note: '여행에 담긴 사진' },
   ];
 }
