@@ -2,6 +2,7 @@ import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import edgeGroup from '@/data/fixtures/edge.group.json';
 import edge from '@/data/fixtures/edge.journey.json';
@@ -1225,6 +1226,67 @@ describe('PhotoSortPage 위치 없는 사진을 지점에 넣기', () => {
     // 같은 도시를 두 번 들른 토론토는 머문 기간이 다른 두 줄이에요.
     expect(stopRows().filter((row) => row.textContent.includes('토론토'))).toHaveLength(2);
     expect(stopRows().some((row) => row.textContent.includes('도하'))).toBe(false);
+  });
+
+  // 진짜 Chromium에서 키보드와 마우스를 눌러서, 초점이 들어올 때 :focus-visible이 어떻게 되는지까지 봐요.
+  const checkedRows = () => stopRows().filter((row) => row.querySelector('input').checked);
+
+  test('목록을 열어도 아무 지점도 골라져 있지 않아요', async () => {
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+
+    expect(checkedRows()).toHaveLength(0);
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(true);
+    expect(container.querySelector('[aria-live="polite"]').textContent).toBe(
+      '이 사진을 찍은 지점을 골라 주세요.',
+    );
+  });
+
+  test('키보드로 목록에 처음 들어오면 첫 줄이 골라지고, ↓는 둘째 줄로 옮겨요', async () => {
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+    // 펼친 뒤에는 열기 버튼이 [닫기]로 바뀌어요. 여기서 Tab을 두 번(사이에 [타임라인에서 제외]) 눌러 목록에 들어가요.
+    buttonByText('닫기').focus();
+    await act(async () => userEvent.keyboard('{Tab}{Tab}'));
+
+    expect(document.activeElement).toBe(stopRows()[0].querySelector('input'));
+    expect(checkedRows()).toEqual([stopRows()[0]]);
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(false);
+    expect(container.querySelector('[aria-live="polite"]').textContent).toContain('시드니');
+
+    await act(async () => userEvent.keyboard('{ArrowDown}'));
+
+    expect(checkedRows()).toEqual([stopRows()[1]]);
+  });
+
+  test('지점이 한 줄뿐인 목록도 Tab으로 들어오면 골라지고, ↓를 눌러도 그대로예요', async () => {
+    // 시드니만 남겨요. 집과 경유 지점은 처음부터 목록에 없어요.
+    const journey = { ...edge, stops: edge.stops.filter((stop) => stop.id === SYDNEY) };
+    vi.mocked(useJourney).mockReturnValue({ journey, status: 'ready', error: null });
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+    expect(stopRows()).toHaveLength(1);
+    buttonByText('닫기').focus();
+    await act(async () => userEvent.keyboard('{Tab}{Tab}'));
+
+    expect(document.activeElement).toBe(stopRows()[0].querySelector('input'));
+    expect(checkedRows()).toEqual([stopRows()[0]]);
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(false);
+
+    await act(async () => userEvent.keyboard('{ArrowDown}'));
+
+    expect(checkedRows()).toEqual([stopRows()[0]]);
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(false);
+  });
+
+  test('마우스로 셋째 줄을 누르면 그 줄만 골라져요', async () => {
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+
+    await act(async () => userEvent.click(stopRows()[2]));
+
+    expect(checkedRows()).toEqual([stopRows()[2]]);
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(false);
   });
 
   test('지점을 고르기 전에는 넣을 수 없고, 고르면 어디에 몇 장을 넣는지 알려요', async () => {

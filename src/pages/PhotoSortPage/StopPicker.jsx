@@ -15,6 +15,12 @@ import PhotoGridCell from '@/components/common/PhotoGridCell';
  *  - 그날 머문 지점에는 배지를 붙여요. 목록은 묶음의 날짜에 가까운 지점이 먼저예요(sortStopOptions).
  *  - 새 위치를 지도에서 찍거나 도시를 검색하지는 않아요(#291). 이미 있는 내 지점에만 넣어요.
  *  - 저장에 실패하면 누른 버튼 옆, 확정 줄의 안내 자리에 알려요. 고른 지점은 그대로라 다시 누르면 돼요.
+ *  - 처음 열 때는 아무것도 고르지 않아요. 마우스로 보는 사람에게는 [이 지점에 넣기]가 꺼져 있어야 해요(#296).
+ *  - 다만 키보드로 목록에 처음 들어오면 초점이 간 줄을 바로 골라 줘요. 아무것도 안 골라진 라디오 묶음에서는
+ *    브라우저가 ↓를 첫 줄이 아니라 둘째 줄로 보내서, 가장 자주 고르는 첫 줄을 건너뛰게 되기 때문이에요(#298).
+ *    마우스 클릭도 줄에 초점을 주지만 :focus-visible이 아니라서 걸러내요. 클릭은 클릭한 줄만 골라요.
+ *    그 뒤 방향키는 브라우저 기본 동작 그대로예요. 고를 수 없는 줄에는 초점이 가지 않아서 자동으로 골라지지도 않아요.
+ *    한 줄뿐인 목록도 같아요. 이때는 ↓만으로는 아무 줄도 골라지지 않아서, 초점이 들어올 때 고르는 게 필요해요.
  *  - 고른 지점은 닫으면 사라져요. 접힌 동안 남길 이유가 없어서 이 컴포넌트의 지역 상태예요.
  *  - 피그마 07b에 이 목록의 디자인이 없어서 05 집 고르기(HomePicker)와 같은 줄 모양으로 그려요.
  *
@@ -49,6 +55,11 @@ export default function StopPicker({ name, options, photoCount, isWorking, hasFa
               checked={option.id === selectedId}
               disabled={!option.anchorPhotoId || isWorking}
               onChange={() => setSelectedId(option.id)}
+              onFocus={(event) => {
+                if (selectedId === null && event.target.matches(':focus-visible')) {
+                  setSelectedId(option.id);
+                }
+              }}
             />
             <span
               aria-hidden="true"
