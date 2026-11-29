@@ -69,6 +69,13 @@ pnpm dev
 
 > 데모 계정에서 이름 바꾸기 · 사진 빼기 같은 보정을 저장하면 그 계정의 여행이 다시 계산되어 저장돼요. 모두가 같이 보는 데이터라서, 확인이 끝나면 되돌려 주세요.
 
+`empty@demo.local`에 [public/test-photos](public/test-photos/README.md)의 테스트 사진을 올려 볼 수 있어요. 앱에는 사진을 한 번에 지우는 기능이 없어서, 빈 계정을 처음 상태로 비우고 싶을 때는 BE 저장소(`danyeo-on-be`)의 `scripts/reset-empty.mjs`를 사용해 주세요.
+
+```bash
+node --env-file=.env.local scripts/reset-empty.mjs        # 남은 개수만 보여 줌
+node --env-file=.env.local scripts/reset-empty.mjs --yes  # 실제로 비움
+```
+
 데이터 모양은 [src/data/README.md](src/data/README.md)에 있어요.
 
 ## 외부 데이터와 출처
