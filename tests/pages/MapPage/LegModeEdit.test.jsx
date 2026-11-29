@@ -165,15 +165,34 @@ describe('01 이동 수단 고치기 모드', () => {
   test('목록 줄에 포커스하면 지도에서 그 구간을 진하게 그려요', async () => {
     await openEditing();
 
+    // #314 실험: CI에서만 가끔 하이라이트가 없어요. 실패할 때 초점 이벤트 순서를 남겨요.
+    const events = [];
+    const button = getPanelModeButton(BANFF_ROUTE, '차');
+    for (const type of ['focus', 'focusin', 'blur', 'focusout']) {
+      button.addEventListener(type, (event) =>
+        events.push(
+          `${type}${event.isTrusted ? '' : '(synthetic)'}@${Math.round(performance.now())}`,
+        ),
+      );
+    }
     await act(async () => {
-      const button = getPanelModeButton(BANFF_ROUTE, '차');
       button.focus();
       // 창 포커스가 없으면 Chrome이 focus 이벤트를 미뤄요(CI에서 다른 파일과 같이 돌 때, #314).
       // React onFocus는 focusin을 들어서 직접 보내요.
       button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     });
 
-    expect(container.querySelector(`[data-leg-highlight="${BANFF_LEG.id}"]`)).not.toBeNull();
+    const highlight = container.querySelector(`[data-leg-highlight="${BANFF_LEG.id}"]`);
+    if (!highlight) {
+      console.error('[#314]', {
+        events,
+        hasFocus: document.hasFocus(),
+        isActive: document.activeElement === button,
+        rowHighlighted: button.closest('li')?.className.includes('bg-paper'),
+        doneCount: container.querySelectorAll('path.stroke-accent\\/80').length,
+      });
+    }
+    expect(highlight).not.toBeNull();
   });
 
   test('바꾼 게 없이 완료를 누르면 저장하지 않고 끝내요', async () => {
