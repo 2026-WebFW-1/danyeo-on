@@ -2,6 +2,7 @@ import { SORT_THUMB_COUNT } from '@/constants/photoSort';
 import { formatDateRange } from '@/utils/formatDateRange';
 import { formatNo } from '@/utils/formatNo';
 import { collectMergeSpans } from '@/utils/journey/mergeSpans';
+import { collectPlacements } from '@/utils/journey/placements';
 import { toLocalDate } from '@/utils/localDate';
 
 /**
@@ -37,6 +38,8 @@ import { toLocalDate } from '@/utils/localDate';
  * @property {string[]} mergeCorrectionIds 이 줄 안의 지점을 이어 놓은 보정 ID
  * @property {boolean} isMergingWithPrevious 보정은 저장됐고 표에는 두 줄이 남아 있어요
  * @property {string[]} splittingPhotoIds 나누기를 저장했지만 다시 계산하기 전이라 아직 이 여행 안에 있는 사진
+ * @property {string[]} placedPhotoIds 07b에서 지점에 직접 넣은 위치 없는 사진. 찍은 시각이 없거나 여행 기간 밖일 수 있어서
+ *   나누기 · 합치기의 기준 사진으로 쓰지 않아요
  */
 
 /**
@@ -126,6 +129,7 @@ function collectSplits(corrections, photoById) {
  * 나눠진 뒤에는 나누는 시각이 앞 여행이 끝난 뒤 ~ 이 여행 첫 사진 사이인 split을 이 여행의 splitCorrectionIds로 봐요.
  * 경유도 보정 목록으로 덮어요(transitPhotoIds). 경유 지점은 도시 칩에 흐리게 남겨 되돌릴 수 있게 하고, 썸네일과 장수에서는 빼요.
  * 경유 후보는 그 여행에 다른 도시가 남을 때만 알려요. 하나뿐인 도시를 경유로 바꾸면 도시 없는 여행이 돼요.
+ * 합칠 수 있는지는 직접 넣은 사진(placedPhotoIds)을 뺀 양쪽 끝 사진의 시각으로 봐요.
  *
  * @param {import('@/types').Journey | null | undefined} journey
  * @param {import('@/types').Correction[]} corrections
@@ -155,6 +159,7 @@ export function selectSortTrips(
   const splitPhotoIds = new Set(splits.map((item) => item.photoId));
   const transits = corrections.filter(isTransit);
   const isTransitStop = (stop) => keptPhotoIds(stop).some((id) => transitPhotoIds.has(id));
+  const placedIds = selectPlacedIds(collectPlacements(corrections, photoById));
 
   const trips = journey.trips.map((trip, index) => {
     const tripStops = trip.stopIds.map((id) => stopById.get(id)).filter(Boolean);
@@ -214,6 +219,9 @@ export function selectSortTrips(
       isMergingWithPrevious,
       mergeCorrectionIds,
       splitCorrectionIds,
+      placedPhotoIds: tripPhotos
+        .filter((photo) => placedIds.has(photo.id))
+        .map((photo) => photo.id),
       // 첫 사진 앞에서는 나눌 수 없어서, 첫 사진은 빼고 봐요.
       splittingPhotoIds: tripPhotos
         .slice(1)
@@ -227,8 +235,8 @@ export function selectSortTrips(
     .flatMap((trip, index) => {
       if (trip.photos.length === 0) return [];
       const previous = trips[index - 1];
-      const left = photoById.get(previous?.photos.at(-1)?.id);
-      const right = photoById.get(trip.photos[0].id);
+      const left = photoById.get(findMergeAnchor(previous, 'last')?.id);
+      const right = photoById.get(findMergeAnchor(trip, 'first')?.id);
       const canMerge =
         left?.takenAt &&
         right?.takenAt &&
@@ -255,14 +263,16 @@ export function buildTripExcludeInputs(trip, photoId) {
   const exclude = { type: 'exclude', photoId };
   if (trip.renameAnchorId !== photoId) return [exclude];
 
-  const nextAnchor = trip.photos.find((photo) => photo.id !== photoId);
+  // 직접 넣은 사진은 되돌리면 이 여행에서 나가서, 남는 사진 중 직접 넣지 않은 사진에 먼저 걸어요.
+  const rest = trip.photos.filter((photo) => photo.id !== photoId);
+  const nextAnchor = rest.find((photo) => !trip.placedPhotoIds?.includes(photo.id)) ?? rest[0];
   // 마지막 사진이면 여행이 사라져서 이름을 옮길 곳이 없어요.
   if (!nextAnchor) return [exclude];
   return [{ type: 'rename', anchorPhotoId: nextAnchor.id, name: trip.name }, exclude];
 }
 
 /**
- * 07a에서 여행 이름을 바꿀 때 저장할 보정이에요. 기준 사진은 그 여행에 남아 있는 첫 사진이에요.
+ * 07a에서 여행 이름을 바꿀 때 저장할 보정이에요. 기준 사진은 그 여행에 남아 있는 첫 사진이에요(직접 넣은 사진은 건너뛰어요).
  *
  * 여행 ID(첫 사진)는 그 사진을 뺀 뒤에도 다시 계산이 끝날 때까지 그대로라, 여행 ID에 걸면 buildJourney가 뺀 사진을
  * 먼저 지운 뒤 rename을 찾지 못해 이름이 자동 이름으로 돌아가요.
@@ -273,7 +283,10 @@ export function buildTripExcludeInputs(trip, photoId) {
  */
 export function buildTripRenameInput(trip, name) {
   // 사진이 하나도 없는 여행은 표에 없어서(selectSortTrips) photos[0]은 늘 있어요.
-  return { type: 'rename', anchorPhotoId: trip.photos[0].id, name };
+  // 직접 넣은 사진은 되돌리면 이 여행에서 나가서, 직접 넣지 않은 첫 사진에 걸어요.
+  const anchor =
+    trip.photos.find((photo) => !trip.placedPhotoIds?.includes(photo.id)) ?? trip.photos[0];
+  return { type: 'rename', anchorPhotoId: anchor.id, name };
 }
 
 /**
@@ -283,7 +296,25 @@ export function buildTripRenameInput(trip, name) {
  */
 export function buildTripMergeInput(previous, next) {
   if (!previous || next?.mergeWithPreviousId !== previous.id) return null;
-  return { type: 'merge', photoIds: [previous.photos.at(-1).id, next.photos[0].id] };
+  return {
+    type: 'merge',
+    photoIds: [findMergeAnchor(previous, 'last').id, findMergeAnchor(next, 'first').id],
+  };
+}
+
+/**
+ * 합칠 때 기준으로 쓸 그 여행의 끝 사진이에요. 직접 넣은 사진은 건너뛰어요.
+ * 직접 넣은 사진은 지점의 첫 사진과 마지막 사진 사이에 놓이지만(group의 orderStopPhotos), 지점에 사진이 한 장뿐이거나
+ * 끝 사진을 방금 뺐으면 줄의 끝에 올 수 있어요.
+ *
+ * @param {Pick<SortTripRow, 'photos' | 'placedPhotoIds'> | undefined} trip
+ * @param {'first' | 'last'} end
+ * @returns {import('@/types').PhotoRef | undefined}
+ */
+function findMergeAnchor(trip, end) {
+  if (!trip) return undefined;
+  const isAnchor = (photo) => !trip.placedPhotoIds.includes(photo.id);
+  return end === 'first' ? trip.photos.find(isAnchor) : trip.photos.findLast(isAnchor);
 }
 
 /**
@@ -292,14 +323,15 @@ export function buildTripMergeInput(previous, next) {
  * @param {import('@/types').Journey | null | undefined} journey
  * @param {SortTripRow[]} trips selectSortTrips의 값. 사진을 모두 뺀 여행은 이미 빠져 있어요
  * @param {Set<string>} excludedIds selectExcludedIds의 값
+ * @param {Set<string>} [placedIds] selectPlacedIds의 값. 지점에 넣은 사진도 위치 확인 필요에서 빠져요
  * @returns {{ trips: number, unlocated: number, excluded: number }}
  */
-export function selectSortCounts(journey, trips, excludedIds) {
+export function selectSortCounts(journey, trips, excludedIds, placedIds = new Set()) {
   if (!journey) return { trips: 0, unlocated: 0, excluded: 0 };
 
   return {
     trips: trips.length,
-    unlocated: journey.unlocated.filter((id) => !excludedIds.has(id)).length,
+    unlocated: journey.unlocated.filter((id) => !excludedIds.has(id) && !placedIds.has(id)).length,
     excluded: excludedIds.size,
   };
 }
@@ -530,14 +562,16 @@ function findNextPhoto(photo, photos) {
 /**
  * 위치가 없어 지점에 못 넣은 사진(journey.unlocated)을 찍은 날짜별로 묶어요.
  * 날짜 순서이고, 날짜가 없는 사진은 맨 뒤 "날짜 없음" 묶음이에요. 뺀 사진은 바로 빠져요(selectExcludedIds).
+ * 지점에 넣은 사진도 바로 빠져요(selectPlacedIds). 되돌린 사진은 다시 계산이 끝난 뒤에 돌아와요.
  * 사진을 못 받았으면 날짜를 알 수 없어서 모두 날짜 없음 묶음에 들어가요.
  *
  * @param {import('@/types').Journey | null | undefined} journey
  * @param {import('@/types').Photo[]} photos
  * @param {Set<string>} excludedIds
+ * @param {Set<string>} [placedIds]
  * @returns {UnlocatedGroup[]}
  */
-export function selectUnlocatedGroups(journey, photos, excludedIds) {
+export function selectUnlocatedGroups(journey, photos, excludedIds, placedIds = new Set()) {
   if (!journey) return [];
 
   const photoById = new Map(photos.map((photo) => [photo.id, photo]));
@@ -545,7 +579,7 @@ export function selectUnlocatedGroups(journey, photos, excludedIds) {
   const byDate = new Map();
 
   for (const id of journey.unlocated) {
-    if (excludedIds.has(id)) continue;
+    if (excludedIds.has(id) || placedIds.has(id)) continue;
     const photo = photoById.get(id);
     const takenAt = photo?.takenAt ?? null;
     const key = takenAt ? toLocalDate(takenAt) : NO_DATE_KEY;
@@ -567,6 +601,170 @@ export function selectUnlocatedGroups(journey, photos, excludedIds) {
         .toSorted((a, b) => (a.takenAt ?? '').localeCompare(b.takenAt ?? ''))
         .map((item) => item.ref),
     }));
+}
+
+/**
+ * 지점에 직접 넣은 위치 없는 사진이에요(place 보정). 보정을 저장하면 바로 들어가고, 되돌리면 바로 빠져요.
+ * 사진을 못 받았으면 기준 사진을 확인할 수 없어서 빈 배열이에요.
+ *
+ * @param {import('@/types').Correction[]} corrections
+ * @param {import('@/types').Photo[]} photos
+ * @returns {import('@/utils/journey/placements').Placement[]}
+ */
+export function selectPlacements(corrections, photos) {
+  return collectPlacements(corrections, new Map(photos.map((photo) => [photo.id, photo])));
+}
+
+/**
+ * @param {import('@/utils/journey/placements').Placement[]} placements selectPlacements의 값
+ * @returns {Set<string>} 지점에 넣은 사진 ID
+ */
+export function selectPlacedIds(placements) {
+  return new Set(placements.map((placement) => placement.photoId));
+}
+
+/**
+ * 07b에서 위치 없는 사진을 넣을 수 있는 내 지점 하나예요.
+ *
+ * @typedef {object} StopOption
+ * @property {string} id 지점 ID
+ * @property {string} city 예: '시드니'
+ * @property {string} country 예: '호주'
+ * @property {string} from 이 지점 첫 사진의 날짜. 예: '2026-01-10'
+ * @property {string} to 이 지점 마지막 사진의 날짜
+ * @property {string} dateRange 머문 기간. 예: '2026.01.10 — 01.14'. 같은 도시를 두 번 들렀을 때 이걸로 구분해요
+ * @property {number} photoCount 남아 있는 사진 수
+ * @property {string | null} coverFileKey
+ * @property {string | null} anchorPhotoId place 보정의 기준 사진으로 쓸, 이 지점에 남은 위치 있는 사진.
+ *   사진을 못 받아 모르면 null이고 고를 수 없어요
+ */
+
+/**
+ * 07b에서 고를 수 있는 내 지점 목록이에요. 여행한 순서예요.
+ * 경유 지점은 지도와 기록에서 건너뛰는 곳이라 빼고, 집 지점은 Journey의 지점에 없어서 없어요.
+ * 기준 사진은 지금 빠져 있지 않은 사진에서 골라요. 뺀 사진이어도 계산은 지점을 찾지만(group의 findStopNear),
+ * 남아 있는 사진이면 찾을 필요가 없어요.
+ *
+ * @param {import('@/types').Journey | null | undefined} journey
+ * @param {import('@/types').Photo[]} photos
+ * @param {Set<string>} excludedIds selectExcludedIds의 값
+ * @returns {StopOption[]}
+ */
+export function selectStopOptions(journey, photos, excludedIds) {
+  if (!journey) return [];
+
+  const photoById = new Map(photos.map((photo) => [photo.id, photo]));
+  const isAnchor = (id) => {
+    const photo = photoById.get(id);
+    return (
+      !excludedIds.has(id) &&
+      Boolean(photo?.takenAt) &&
+      Number.isFinite(photo.lat) &&
+      Number.isFinite(photo.lng)
+    );
+  };
+
+  return journey.stops.flatMap((stop) => {
+    const photoIds = stop.photoIds.filter((id) => !excludedIds.has(id));
+    if (stop.transit || photoIds.length === 0) return [];
+    return [
+      {
+        id: stop.id,
+        city: stop.city,
+        country: stop.country,
+        from: toLocalDate(stop.from),
+        to: toLocalDate(stop.to),
+        dateRange: formatDateRange(stop.from, stop.to),
+        photoCount: photoIds.length,
+        coverFileKey: stop.coverFileKey,
+        anchorPhotoId: photoIds.find(isAnchor) ?? null,
+      },
+    ];
+  });
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * 묶음의 날짜에 가까운 지점이 먼저 오게 줄을 세워요. 그날 머문 지점이 맨 앞이고, 같은 거리면 여행한 순서예요.
+ * 날짜가 없는 묶음은 가까운 지점을 알 수 없어서 최근에 간 지점이 먼저예요.
+ *
+ * @param {StopOption[]} options 여행한 순서
+ * @param {string | null} date 묶음의 날짜 'YYYY-MM-DD'. 날짜 없는 묶음이면 null
+ * @returns {(StopOption & { isOnDate: boolean })[]} isOnDate: 그날 머문 지점
+ */
+export function sortStopOptions(options, date) {
+  if (!date) return options.map((option) => ({ ...option, isOnDate: false })).toReversed();
+
+  const day = Date.parse(date);
+  const daysAway = (option) =>
+    Math.max(Date.parse(option.from) - day, day - Date.parse(option.to), 0) / MS_PER_DAY;
+  return options
+    .map((option) => ({ ...option, isOnDate: daysAway(option) === 0 }))
+    .toSorted((a, b) => daysAway(a) - daysAway(b));
+}
+
+/**
+ * 07b에서 묶음의 사진을 지점에 넣을 때 저장할 보정이에요. 마지막이 그 지점의 기준 사진이에요.
+ *
+ * @param {string[]} photoIds 넣을 사진
+ * @param {Pick<StopOption, 'anchorPhotoId'>} option 고른 지점. anchorPhotoId가 있어야 해요
+ * @returns {import('@/types').CorrectionInput}
+ */
+export function buildPlaceInput(photoIds, option) {
+  return { type: 'place', photoIds: [...photoIds, option.anchorPhotoId] };
+}
+
+/**
+ * 07b에서 지점에 넣은 사진 묶음 하나예요. 한 번에 넣은 사진(place 보정 하나)이 한 줄이에요.
+ *
+ * @typedef {object} PlacedGroup
+ * @property {string} key 그 보정의 ID
+ * @property {string[]} correctionIds [되돌리기]가 지울 보정
+ * @property {import('@/types').PhotoRef[]} photos 넣은 사진. 뺀 사진은 빠져 있어요
+ * @property {string | null} city 넣은 지점의 도시. 지점을 못 찾으면 null
+ * @property {string | null} dateRange 넣은 지점의 머문 기간
+ */
+
+/**
+ * 지점에 넣은 사진을 넣은 묶음별로 보여 줘요. 되돌릴 수 있게 07b 아래에 그려요. 최근에 넣은 묶음이 앞이에요.
+ * 지점은 기준 사진이 든 지점이에요. 기준 사진을 빼서 지점에 없으면 넣은 사진이 든 지점을 찾고,
+ * 그것도 없으면(그곳 사진을 모두 뺌) 지점 없이 보여 줘서 되돌릴 수 있게 해요.
+ *
+ * @param {import('@/types').Journey | null | undefined} journey
+ * @param {import('@/utils/journey/placements').Placement[]} placements selectPlacements의 값
+ * @param {import('@/types').Photo[]} photos
+ * @param {Set<string>} excludedIds selectExcludedIds의 값
+ * @returns {PlacedGroup[]}
+ */
+export function selectPlacedGroups(journey, placements, photos, excludedIds) {
+  if (!journey) return [];
+
+  const photoById = new Map(photos.map((photo) => [photo.id, photo]));
+  const stopByPhotoId = new Map(
+    journey.stops.flatMap((stop) => stop.photoIds.map((id) => [id, stop])),
+  );
+  /** @type {Map<string, PlacedGroup>} */
+  const byCorrectionId = new Map();
+
+  for (const { photoId, correctionId, anchor } of placements) {
+    if (excludedIds.has(photoId)) continue;
+    if (!byCorrectionId.has(correctionId)) {
+      const stop = stopByPhotoId.get(anchor.photoId) ?? stopByPhotoId.get(photoId);
+      byCorrectionId.set(correctionId, {
+        key: correctionId,
+        correctionIds: [correctionId],
+        photos: [],
+        city: stop?.city ?? null,
+        dateRange: stop ? formatDateRange(stop.from, stop.to) : null,
+      });
+    }
+    byCorrectionId
+      .get(correctionId)
+      .photos.push({ id: photoId, fileKey: photoById.get(photoId)?.fileKey ?? null });
+  }
+
+  return [...byCorrectionId.values()].toReversed();
 }
 
 /**

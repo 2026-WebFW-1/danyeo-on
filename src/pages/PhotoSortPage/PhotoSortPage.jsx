@@ -9,14 +9,19 @@ import { useMyPhotos } from '@/hooks/useMyPhotos';
 import { selectJourneyTotals } from '@/utils/journeyTotals';
 import {
   buildAnchorMoves,
+  buildPlaceInput,
   buildTripExcludeInputs,
   buildTripRenameInput,
   invertAnchorMove,
   selectExcludedIds,
   selectExcludedPhotos,
   selectPhotoSummary,
+  selectPlacedGroups,
+  selectPlacedIds,
+  selectPlacements,
   selectSortCounts,
   selectSortTrips,
+  selectStopOptions,
   selectTransitPhotoIds,
   selectUnlocatedGroups,
 } from '@/utils/photoSort';
@@ -49,6 +54,9 @@ import UnlocatedTab from './UnlocatedTab';
  *    보내면 이름을 옮긴 걸 모르고 빼서 이름이 사라질 수 있어요.
  *  - 경유(C107)는 공항에 잠깐 머문 지점을 CHECK 배너로 물어봐요. [경유로 처리]는 그 지점에 남은 사진을 모두 transit 보정에
  *    넣어요. 지점 ID는 첫 사진 ID라, 한 장만 넣으면 그 사진을 뺐을 때 경유가 풀려요. 되돌리기는 그 보정을 모두 지워요.
+ *  - 위치 확인 필요의 사진은 묶음째 이미 있는 내 지점에 넣을 수 있어요(#291). place 보정 하나에 넣을 사진들과 그 지점의
+ *    사진 한 장(기준 사진)을 담아요. 넣은 사진과 탭 개수도 보정 목록으로 바로 덮고, 되돌리기는 그 보정을 지워요.
+ *    Journey를 다시 계산하는 동안에도 다른 묶음을 이어서 넣을 수 있어요. 지점을 사진 ID로 가리켜서 계산 전후가 같아요.
  *  - [복구]는 그 사진의 exclude를 모두 지워요. 서버가 사진마다 하나만 저장하지만(BE #8) 둘이 남아 있어도 복구되게요.
  *  - 보정을 다 불러오기 전에는 저장할 수 없어서(useCorrectionStore.add) ✎ · [빼기]를 막아 둬요.
  *  - 사진을 다 받을 때까지 기다려요. useMyPhotos는 못 받는 동안 빈 배열을 줘서, 그대로 그리면 "불러온 사진 0"과
@@ -97,13 +105,23 @@ export default function PhotoSortPage() {
       ),
     [journey, corrections, photos, excludedIds, transitPhotoIds, airports],
   );
+  const placements = useMemo(() => selectPlacements(corrections, photos), [corrections, photos]);
+  const placedIds = useMemo(() => selectPlacedIds(placements), [placements]);
   const counts = useMemo(
-    () => selectSortCounts(journey, trips, excludedIds),
-    [journey, trips, excludedIds],
+    () => selectSortCounts(journey, trips, excludedIds, placedIds),
+    [journey, trips, excludedIds, placedIds],
   );
   const unlocatedGroups = useMemo(
-    () => selectUnlocatedGroups(journey, photos, excludedIds),
+    () => selectUnlocatedGroups(journey, photos, excludedIds, placedIds),
+    [journey, photos, excludedIds, placedIds],
+  );
+  const stopOptions = useMemo(
+    () => selectStopOptions(journey, photos, excludedIds),
     [journey, photos, excludedIds],
+  );
+  const placedGroups = useMemo(
+    () => selectPlacedGroups(journey, placements, photos, excludedIds),
+    [journey, placements, photos, excludedIds],
   );
   const excludedPhotos = useMemo(
     () => selectExcludedPhotos(corrections, photos),
@@ -141,13 +159,21 @@ export default function PhotoSortPage() {
   const handleSplit = (photoId) => add({ type: 'split', beforePhotoId: photoId });
   // 같은 자리를 두 번 나눴을 수 있어서, 그 줄을 떼어 낸 split을 모두 지우고 Journey 계산은 한 번만 해요.
   const handleUndoSplit = (trip) => removeMany(trip.splitCorrectionIds);
-  const handleMarkTransit = (city) =>
-    add({ type: 'transit', photoIds: city.photos.map((photo) => photo.id) });
+  // 직접 넣은 사진은 뺀다. 되돌린 뒤 다른 지점에 넣으면 그 지점까지 경유가 돼서예요.
+  const handleMarkTransit = (city) => {
+    const ownIds = city.photos.map((photo) => photo.id).filter((id) => !placedIds.has(id));
+    return add({
+      type: 'transit',
+      photoIds: ownIds.length > 0 ? ownIds : city.photos.map((photo) => photo.id),
+    });
+  };
   const handleUndoTransit = (city) => removeMany(city.transitCorrectionIds);
   // 묶음의 사진을 차례로 빼고 Journey 계산은 끝에 한 번만 해요(사진마다 add하면 사진 수만큼 계산해요).
   // 실패하면 던지고, 그 전까지 뺀 사진은 이미 묶음에서 빠져 있어서 다시 누르면 남은 사진만 빼요.
   const handleExcludeMany = (photoIds) =>
     addMany(photoIds.map((photoId) => ({ type: 'exclude', photoId })));
+  const handlePlace = (photoIds, option) => add(buildPlaceInput(photoIds, option));
+  const handleUndoPlace = (group) => removeMany(group.correctionIds);
   // 같은 사진의 exclude를 모두 지우고 Journey 계산은 한 번만 해요. 실패하면 던져, 다시 누르면 남은 것만 지워요.
   const handleRestore = (photo) => removeMany(photo.correctionIds);
   // 영구 삭제할 사진에 건 split · merge를 남은 사진으로 옮겨, 지운 뒤에도 여행이 그대로이게 해요.
@@ -207,7 +233,11 @@ export default function PhotoSortPage() {
       {tab === 'unlocated' && (
         <UnlocatedTab
           groups={unlocatedGroups}
-          canExclude={isCorrectionsReady}
+          stopOptions={stopOptions}
+          placedGroups={placedGroups}
+          canEdit={isCorrectionsReady}
+          onPlace={handlePlace}
+          onUndoPlace={handleUndoPlace}
           onExclude={handleExcludeMany}
         />
       )}

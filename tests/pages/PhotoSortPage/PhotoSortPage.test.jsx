@@ -1186,3 +1186,233 @@ describe('07a 여행 보정 요청이 겹칠 때', () => {
     expect(boxes()[0].disabled).toBe(false);
   });
 });
+
+describe('PhotoSortPage 위치 없는 사진을 지점에 넣기', () => {
+  // edge의 시드니(2026.01.10 — 01.14)에서 위치가 꺼져 있던 1/11 사진 3장이에요.
+  const SYDNEY = 'p_0b4ad7';
+  const LOST = ['p_6a6b8f', 'p_f0656b', 'p_1b0115'];
+  const placeCorrection = { id: 'c_place', type: 'place', photoIds: [...LOST, SYDNEY] };
+  const openButton = () => container.querySelector('button[aria-label$="지점에 넣기"]');
+  const stopRows = () => [...container.querySelectorAll('[role="radiogroup"] label')];
+  const stopRow = (text) => stopRows().find((row) => row.textContent.includes(text));
+  const unlocatedCount = () =>
+    tabs()
+      .find((tab) => tab.textContent.includes('위치 확인 필요'))
+      .textContent.replace('위치 확인 필요', '');
+  const placedSection = () => container.querySelector('section[aria-labelledby="placed-photos"]');
+
+  beforeEach(() => {
+    vi.mocked(useJourney).mockReturnValue({ journey: edge, status: 'ready', error: null });
+    vi.mocked(useMyPhotos).mockReturnValue({
+      photos: edgeSeed.photos,
+      status: 'ready',
+      error: null,
+    });
+    mockCorrections({ corrections: edgeSeed.corrections });
+  });
+
+  test('[지점에 넣기]를 누르면 내 지점 목록이 펼쳐지고, 그날 머문 지점이 맨 앞이에요', async () => {
+    await render('/edit/photos?tab=unlocated');
+    expect(stopRows()).toHaveLength(0);
+
+    await click(openButton());
+
+    expect(buttonByText('닫기').getAttribute('aria-expanded')).toBe('true');
+    expect(stopRows()[0].textContent).toContain('시드니');
+    expect(stopRows()[0].textContent).toContain('2026.01.10 — 01.14');
+    expect(stopRows()[0].textContent).toContain('그날 머문 곳');
+    expect(stopRows().filter((row) => row.textContent.includes('그날 머문 곳'))).toHaveLength(1);
+    // 같은 도시를 두 번 들른 토론토는 머문 기간이 다른 두 줄이에요.
+    expect(stopRows().filter((row) => row.textContent.includes('토론토'))).toHaveLength(2);
+    expect(stopRows().some((row) => row.textContent.includes('도하'))).toBe(false);
+  });
+
+  test('지점을 고르기 전에는 넣을 수 없고, 고르면 어디에 몇 장을 넣는지 알려요', async () => {
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(true);
+
+    await click(stopRow('시드니').querySelector('input'));
+
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(false);
+    expect(container.querySelector('[aria-live="polite"]').textContent).toContain(
+      '시드니(2026.01.10 — 01.14)에 사진 3장을 넣어요',
+    );
+  });
+
+  test('[이 지점에 넣기]는 묶음의 사진과 그 지점의 사진 한 장을 place 보정 하나로 저장해요', async () => {
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+    await click(stopRow('시드니').querySelector('input'));
+
+    await click(buttonByText('이 지점에 넣기'));
+
+    expect(corrections.add).toHaveBeenCalledExactlyOnceWith({
+      type: 'place',
+      photoIds: [...LOST, SYDNEY],
+    });
+    expect(corrections.addMany).not.toHaveBeenCalled();
+  });
+
+  test('넣은 사진은 묶음과 탭 개수에서 바로 빠지고, 아래 "지점에 넣은 사진"에 보여요', async () => {
+    mockCorrections({ corrections: [...edgeSeed.corrections, placeCorrection] });
+
+    await render('/edit/photos?tab=unlocated');
+
+    expect(unlocatedCount()).toBe('0');
+    expect(container.textContent).toContain('위치를 확인할 사진이 없어요.');
+    expect(placedSection().textContent).toContain('시드니');
+    expect(placedSection().textContent).toContain('2026.01.10 — 01.14');
+    expect(placedSection().textContent).toContain('사진 3장');
+  });
+
+  test('[되돌리기]는 그 묶음을 넣은 보정을 지워요', async () => {
+    mockCorrections({ corrections: [...edgeSeed.corrections, placeCorrection] });
+    await render('/edit/photos?tab=unlocated');
+
+    await click(placedSection().querySelector('button'));
+
+    expect(corrections.removeMany).toHaveBeenCalledExactlyOnceWith(['c_place']);
+  });
+
+  test('넣기가 실패하면 묶음에 안내하고, 목록은 그대로 열려 있어요', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCorrections({
+      corrections: edgeSeed.corrections,
+      add: vi.fn().mockRejectedValue({ code: 'SAVE_FAILED' }),
+    });
+    await render('/edit/photos?tab=unlocated');
+    await click(openButton());
+    await click(stopRow('시드니').querySelector('input'));
+
+    await click(buttonByText('이 지점에 넣기'));
+
+    // 누른 버튼 옆, 확정 줄의 안내 자리에 알려요.
+    const confirmRow = buttonByText('이 지점에 넣기').parentElement;
+    expect(confirmRow.querySelector('[role="alert"]').textContent).toContain(
+      '사진을 지점에 넣지 못했어요',
+    );
+    expect(stopRows().length).toBeGreaterThan(0);
+    expect(buttonByText('이 지점에 넣기').disabled).toBe(false);
+  });
+
+  test('되돌리기가 실패하면 그 줄에 안내해요', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockCorrections({
+      corrections: [...edgeSeed.corrections, placeCorrection],
+      removeMany: vi.fn().mockRejectedValue({ code: 'REMOVE_FAILED' }),
+    });
+    await render('/edit/photos?tab=unlocated');
+
+    await click(placedSection().querySelector('button'));
+
+    expect(placedSection().querySelector('[role="alert"]').textContent).toContain(
+      '되돌리지 못했어요',
+    );
+  });
+
+  test('찍은 날짜가 없는 묶음도 지점에 넣을 수 있고, 최근에 간 지점이 먼저예요', async () => {
+    const noDate = { ...edgeSeed.photos[0], id: 'p_nodate', takenAt: null, lat: null, lng: null };
+    vi.mocked(useJourney).mockReturnValue({
+      journey: { ...edge, unlocated: ['p_nodate'] },
+      status: 'ready',
+      error: null,
+    });
+    vi.mocked(useMyPhotos).mockReturnValue({
+      photos: [...edgeSeed.photos, noDate],
+      status: 'ready',
+      error: null,
+    });
+    await render('/edit/photos?tab=unlocated');
+
+    await click(container.querySelector('button[aria-label="날짜 없음 사진 1장 지점에 넣기"]'));
+    expect(stopRows()[0].textContent).toContain('뉴욕');
+    expect(container.textContent).not.toContain('그날 머문 곳');
+    await click(stopRow('시드니').querySelector('input'));
+    await click(buttonByText('이 지점에 넣기'));
+
+    expect(corrections.add).toHaveBeenCalledExactlyOnceWith({
+      type: 'place',
+      photoIds: ['p_nodate', SYDNEY],
+    });
+  });
+
+  test('[경유로 처리]는 그 지점에 직접 넣은 사진을 transit 보정에 넣지 않아요', async () => {
+    // given: 경유 보정이 없어 도하가 경유 후보인 edge에서, 도하 지점에 위치 없는 사진 한 장을 넣었어요
+    const doha = edge.stops.find((stop) => stop.city === '도하');
+    const place = { id: 'c_place', type: 'place', photoIds: [LOST[0], doha.id] };
+    const findPlace = (lat, lng) =>
+      edgeGroup.stops.reduce((nearest, stop) =>
+        Math.hypot(stop.lat - lat, stop.lng - lng) <
+        Math.hypot(nearest.lat - lat, nearest.lng - lng)
+          ? stop
+          : nearest,
+      ).place;
+    const journey = await buildJourney(edgeSeed.photos, [place], findPlace);
+    vi.mocked(useJourney).mockReturnValue({ journey, status: 'ready', error: null });
+    mockCorrections({ corrections: [place] });
+    await render('/edit/photos');
+    expect(journey.stops.find((stop) => stop.id === doha.id).photoIds).toEqual([
+      ...doha.photoIds,
+      LOST[0],
+    ]);
+
+    // when
+    await click(container.querySelector('button[aria-label="도하 경유로 처리"]'));
+
+    // then
+    expect(corrections.add).toHaveBeenCalledExactlyOnceWith({
+      type: 'transit',
+      photoIds: doha.photoIds,
+    });
+  });
+
+  test('고를 지점이 없으면 [지점에 넣기]가 없어요', async () => {
+    vi.mocked(useJourney).mockReturnValue({
+      journey: { ...edge, stops: [], trips: [], legs: [] },
+      status: 'ready',
+      error: null,
+    });
+
+    await render('/edit/photos?tab=unlocated');
+
+    expect(openButton()).toBeNull();
+    expect(container.textContent).not.toContain('다녀온 지점에 넣을 수 있어요');
+    expect(buttonByText('타임라인에서 제외')).toBeDefined();
+  });
+
+  test('보정을 다 불러오기 전에는 넣을 수 없어요', async () => {
+    mockCorrections({ status: 'loading' });
+
+    await render('/edit/photos?tab=unlocated');
+
+    expect(openButton().disabled).toBe(true);
+  });
+
+  test('07a에서 직접 넣은 사진은 [여기서 나누기]가 없고 직접 넣은 사진이라고 적어요', async () => {
+    const journey = {
+      ...edge,
+      unlocated: [],
+      stops: edge.stops.map((stop) =>
+        stop.id === SYDNEY ? { ...stop, photoIds: stop.photoIds.toSpliced(1, 0, ...LOST) } : stop,
+      ),
+    };
+    vi.mocked(useJourney).mockReturnValue({ journey, status: 'ready', error: null });
+    mockCorrections({ corrections: [...edgeSeed.corrections, placeCorrection] });
+    await render('/edit/photos');
+
+    const row = [...container.querySelectorAll('section[aria-label="여행 묶음"] li')].find((li) =>
+      li.querySelector('h3')?.textContent.includes('시드니'),
+    );
+    await click(row.querySelector('button[aria-expanded="false"]'));
+
+    const cards = [...row.querySelectorAll('ul[aria-label$="사진"] > li, ul > li')].filter((li) =>
+      li.textContent.includes('빼기'),
+    );
+    const placed = cards.filter((card) => card.textContent.includes('직접 넣은 사진'));
+    expect(placed).toHaveLength(3);
+    expect(placed.every((card) => !card.textContent.includes('여기서 나누기'))).toBe(true);
+    expect(cards.filter((card) => card.textContent.includes('여기서 나누기'))).toHaveLength(2);
+  });
+});

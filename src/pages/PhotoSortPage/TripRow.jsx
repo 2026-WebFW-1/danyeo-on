@@ -159,6 +159,7 @@ export default function TripRow({
             tripName={trip.name}
             photos={trip.photos}
             splittingPhotoIds={trip.splittingPhotoIds}
+            placedPhotoIds={trip.placedPhotoIds}
             canEdit={canEditNow}
             onExclude={(photoId) => sendOne(() => onExclude(photoId))}
             onSplit={(photoId) => sendOne(() => onSplit(photoId))}

@@ -5,6 +5,7 @@ import seojin from '@/data/fixtures/seojin.journey.json';
 import edgeSeed from '@/data/seed/edge.json';
 import seojinSeed from '@/data/seed/seojin.json';
 import {
+  buildPlaceInput,
   buildTripExcludeInputs,
   buildTripMergeInput,
   buildTripRenameInput,
@@ -12,10 +13,15 @@ import {
   selectExcludedIds,
   selectExcludedPhotos,
   selectPhotoSummary,
+  selectPlacedGroups,
+  selectPlacedIds,
+  selectPlacements,
   selectSortCounts,
   selectSortTrips,
+  selectStopOptions,
   selectTransitPhotoIds,
   selectUnlocatedGroups,
+  sortStopOptions,
 } from '@/utils/photoSort';
 import { selectTripStats } from '@/utils/trips';
 
@@ -552,5 +558,278 @@ describe('cascadeDeletedPhoto', () => {
     ]);
 
     expect(() => cascadeDeletedPhoto(corrections, 'p_a')).not.toThrow();
+  });
+});
+
+describe('위치 없는 사진을 지점에 넣기', () => {
+  // edge의 시드니(2026.01.10 — 01.14)에서 위치가 꺼져 있던 1/11 사진 3장이 위치 확인 필요에 있어요.
+  const SYDNEY = 'p_0b4ad7';
+  const LOST = ['p_6a6b8f', 'p_f0656b', 'p_1b0115'];
+  const EXCLUDED = new Set(edge.excluded);
+  const place = (id, photoIds) => ({ id, type: 'place', photoIds });
+  const placedIdsOf = (corrections) =>
+    selectPlacedIds(selectPlacements(corrections, edgeSeed.photos));
+  /** 다시 계산한 뒤의 Journey예요. 넣은 사진이 시드니 지점에 들어가고 위치 확인 필요에서 빠져요. */
+  const placedJourney = {
+    ...edge,
+    unlocated: [],
+    stops: edge.stops.map((stop) =>
+      stop.id === SYDNEY
+        ? { ...stop, photoIds: stop.photoIds.toSpliced(1, 0, ...LOST), photoCount: 6 }
+        : stop,
+    ),
+  };
+
+  describe('selectStopOptions', () => {
+    test('내 지점을 여행한 순서로, 도시 · 머문 기간 · 기준 사진과 함께 줘요', () => {
+      const options = selectStopOptions(edge, edgeSeed.photos, EXCLUDED);
+      const sydney = options.find((option) => option.id === SYDNEY);
+
+      expect(options.map((option) => option.city)).toEqual(
+        edge.stops.filter((stop) => !stop.transit).map((stop) => stop.city),
+      );
+      expect(sydney).toMatchObject({
+        city: '시드니',
+        from: '2026-01-10',
+        to: '2026-01-14',
+        dateRange: '2026.01.10 — 01.14',
+        photoCount: 3,
+        anchorPhotoId: SYDNEY,
+      });
+    });
+
+    test('같은 도시를 두 번 들렀으면 머문 기간이 다른 두 줄이에요', () => {
+      const toronto = selectStopOptions(edge, edgeSeed.photos, EXCLUDED).filter(
+        (option) => option.city === '토론토',
+      );
+
+      expect(toronto.map((option) => option.dateRange)).toEqual([
+        '2026.04.18',
+        '2026.04.20 — 04.21',
+      ]);
+    });
+
+    test('경유 지점과 사진을 모두 뺀 지점은 없어요', () => {
+      const sydneyIds = edge.stops.find((stop) => stop.id === SYDNEY).photoIds;
+
+      const options = selectStopOptions(edge, edgeSeed.photos, new Set(sydneyIds));
+
+      expect(options.some((option) => option.city === '도하')).toBe(false);
+      expect(options.some((option) => option.id === SYDNEY)).toBe(false);
+    });
+
+    test('기준 사진은 빠지지 않은 위치 있는 사진이에요', () => {
+      const [, second] = edge.stops.find((stop) => stop.id === SYDNEY).photoIds;
+
+      const options = selectStopOptions(edge, edgeSeed.photos, new Set([SYDNEY]));
+
+      expect(options.find((option) => option.id === SYDNEY)).toMatchObject({
+        anchorPhotoId: second,
+        photoCount: 2,
+      });
+    });
+
+    test('사진을 못 받았으면 기준 사진을 몰라요', () => {
+      const options = selectStopOptions(edge, [], EXCLUDED);
+
+      expect(options.every((option) => option.anchorPhotoId === null)).toBe(true);
+    });
+
+    test('journey가 없으면 빈 배열이에요', () => {
+      expect(selectStopOptions(null, edgeSeed.photos, NONE)).toEqual([]);
+    });
+  });
+
+  describe('sortStopOptions', () => {
+    const options = selectStopOptions(edge, edgeSeed.photos, EXCLUDED);
+
+    test('그날 머문 지점이 맨 앞이고, 나머지는 날짜가 가까운 순서예요', () => {
+      const sorted = sortStopOptions(options, '2026-01-11');
+
+      expect(sorted[0]).toMatchObject({ id: SYDNEY, isOnDate: true });
+      expect(sorted.slice(1).every((option) => !option.isOnDate)).toBe(true);
+      // 바르셀로나(2025.10.13까지)가 90일, 토론토(2026.04.18부터)가 97일 떨어져 있어요.
+      expect(sorted.slice(1, 3).map((option) => option.city)).toEqual(['바르셀로나', '토론토']);
+    });
+
+    test('날짜가 없는 묶음은 최근에 간 지점이 먼저예요', () => {
+      const sorted = sortStopOptions(options, null);
+
+      expect(sorted.map((option) => option.id)).toEqual(
+        options.map((option) => option.id).reverse(),
+      );
+      expect(sorted.some((option) => option.isOnDate)).toBe(false);
+    });
+
+    test('받은 목록은 바꾸지 않아요', () => {
+      const before = options.map((option) => option.id);
+
+      sortStopOptions(options, '2026-01-11');
+      sortStopOptions(options, null);
+
+      expect(options.map((option) => option.id)).toEqual(before);
+    });
+  });
+
+  test('buildPlaceInput은 넣을 사진 뒤에 그 지점의 기준 사진을 붙여요', () => {
+    expect(buildPlaceInput(LOST, { anchorPhotoId: SYDNEY })).toEqual({
+      type: 'place',
+      photoIds: [...LOST, SYDNEY],
+    });
+  });
+
+  test('넣은 사진은 다시 계산하기 전에도 위치 확인 필요와 탭 개수에서 바로 빠져요', () => {
+    const placedIds = placedIdsOf([place('c_p', [LOST[0], LOST[1], SYDNEY])]);
+
+    const groups = selectUnlocatedGroups(edge, edgeSeed.photos, EXCLUDED, placedIds);
+    const counts = selectSortCounts(edge, [], EXCLUDED, placedIds);
+
+    expect(groups.flatMap((group) => group.photos.map((photo) => photo.id))).toEqual([LOST[2]]);
+    expect(counts.unlocated).toBe(1);
+  });
+
+  test('기준 사진이 지워진 보정의 사진은 위치 확인 필요에 그대로 있어요', () => {
+    // given: 기준 사진을 영구 삭제하면 넣을 사진만 남아요
+    const placedIds = placedIdsOf([place('c_p', LOST)]);
+
+    // when, then
+    expect(placedIds.size).toBe(0);
+    expect(selectSortCounts(edge, [], EXCLUDED, placedIds).unlocated).toBe(3);
+  });
+
+  describe('selectPlacedGroups', () => {
+    const groupsOf = (journey, corrections, excludedIds = EXCLUDED) =>
+      selectPlacedGroups(
+        journey,
+        selectPlacements(corrections, edgeSeed.photos),
+        edgeSeed.photos,
+        excludedIds,
+      );
+
+    test('넣은 묶음마다 지점의 도시 · 머문 기간 · 사진과 지울 보정을 줘요', () => {
+      const [group] = groupsOf(edge, [place('c_p', [...LOST, SYDNEY])]);
+
+      expect(group).toMatchObject({
+        key: 'c_p',
+        correctionIds: ['c_p'],
+        city: '시드니',
+        dateRange: '2026.01.10 — 01.14',
+      });
+      expect(group.photos.map((photo) => photo.id)).toEqual(LOST);
+      expect(group.photos[0].fileKey).toBe(
+        edgeSeed.photos.find((photo) => photo.id === LOST[0]).fileKey,
+      );
+    });
+
+    test('최근에 넣은 묶음이 앞이에요', () => {
+      const corrections = [place('c_1', [LOST[0], SYDNEY]), place('c_2', [LOST[1], 'p_318e77'])];
+
+      const groups = groupsOf(edge, corrections);
+
+      expect(groups.map((group) => [group.key, group.city])).toEqual([
+        ['c_2', '뉴욕'],
+        ['c_1', '시드니'],
+      ]);
+    });
+
+    test('뺀 사진은 줄에서 빠지고, 다 뺀 묶음은 없어요', () => {
+      const corrections = [
+        place('c_1', [LOST[0], LOST[1], SYDNEY]),
+        place('c_2', [LOST[2], SYDNEY]),
+      ];
+
+      const groups = groupsOf(edge, corrections, new Set([LOST[1], LOST[2]]));
+
+      expect(groups).toHaveLength(1);
+      expect(groups[0].photos.map((photo) => photo.id)).toEqual([LOST[0]]);
+    });
+
+    test('기준 사진을 빼서 지점 ID가 바뀌어도 넣은 사진이 든 지점을 찾아요', () => {
+      // given: 시드니의 첫 사진(기준 사진)을 빼고 다시 계산해, 지점이 둘째 사진부터예요
+      const [, second, third] = edge.stops.find((stop) => stop.id === SYDNEY).photoIds;
+      const journey = {
+        ...placedJourney,
+        stops: placedJourney.stops.map((stop) =>
+          stop.id === SYDNEY ? { ...stop, id: second, photoIds: [second, ...LOST, third] } : stop,
+        ),
+      };
+
+      // when
+      const [group] = groupsOf(journey, [place('c_p', [...LOST, SYDNEY])], new Set([SYDNEY]));
+
+      // then
+      expect(group.city).toBe('시드니');
+    });
+
+    test('넣은 지점이 사라졌으면 지점 없이 남겨 되돌릴 수 있게 해요', () => {
+      const journey = { ...edge, stops: edge.stops.filter((stop) => stop.id !== SYDNEY) };
+
+      const [group] = groupsOf(journey, [place('c_p', [...LOST, SYDNEY])]);
+
+      expect(group).toMatchObject({ city: null, dateRange: null, correctionIds: ['c_p'] });
+      expect(group.photos).toHaveLength(3);
+    });
+
+    test('journey가 없으면 빈 배열이에요', () => {
+      expect(groupsOf(null, [place('c_p', [...LOST, SYDNEY])])).toEqual([]);
+    });
+  });
+
+  describe('07a 여행 표', () => {
+    const corrections = [...edgeSeed.corrections, place('c_p', [...LOST, SYDNEY])];
+    const rowsOf = (journey, list = corrections) =>
+      selectSortTrips(journey, list, edgeSeed.photos, selectExcludedIds(journey, list));
+
+    test('직접 넣은 사진을 여행 줄에서 알려 줘요', () => {
+      const row = rowsOf(placedJourney).find((item) => item.id === SYDNEY);
+
+      expect(row.placedPhotoIds).toEqual(LOST);
+      expect(row.photoCount).toBe(6);
+    });
+
+    test('넣은 사진이 없는 여행은 placedPhotoIds가 비어 있어요', () => {
+      const rows = rowsOf(edge, edgeSeed.corrections);
+
+      expect(rows.every((row) => row.placedPhotoIds.length === 0)).toBe(true);
+    });
+
+    test('이름을 바꾸거나 옮길 때 기준 사진은 직접 넣지 않은 사진이에요', () => {
+      // given: 시드니 줄은 [첫 사진, 넣은 3장, 나머지 2장] 순서예요
+      const row = rowsOf(placedJourney).find((item) => item.id === SYDNEY);
+      const named = { ...row, name: '호주', renameAnchorId: SYDNEY };
+
+      // when: 이름의 기준인 첫 사진을 빼요
+      const [moved] = buildTripExcludeInputs(named, SYDNEY);
+      const renamed = buildTripRenameInput({ ...row, photos: row.photos.slice(1) }, '호주');
+
+      // then: 바로 다음 사진(넣은 사진)이 아니라 그 뒤의 위치 있는 사진에 걸어요
+      expect(row.photos[1].id).toBe(LOST[0]);
+      expect(moved).toEqual({ type: 'rename', anchorPhotoId: row.photos[4].id, name: '호주' });
+      expect(renamed.anchorPhotoId).toBe(row.photos[4].id);
+    });
+
+    test('합칠 때 기준 사진은 직접 넣은 사진을 건너뛴 끝 사진이에요', () => {
+      // given: 넣은 사진이 시드니 줄의 맨 끝에 놓인 Journey(지점에 사진이 한 장뿐일 때 이렇게 놓여요)
+      const sydney = edge.stops.find((stop) => stop.id === SYDNEY);
+      const journey = {
+        ...placedJourney,
+        stops: placedJourney.stops.map((stop) =>
+          stop.id === SYDNEY ? { ...stop, photoIds: [...sydney.photoIds, ...LOST] } : stop,
+        ),
+      };
+      const rows = rowsOf(journey);
+      const index = rows.findIndex((row) => row.id === SYDNEY);
+
+      // when
+      const input = buildTripMergeInput(rows[index], rows[index + 1]);
+
+      // then
+      expect(rows[index].photos.at(-1).id).toBe(LOST.at(-1));
+      expect(rows[index + 1].mergeWithPreviousId).toBe(SYDNEY);
+      expect(input).toEqual({
+        type: 'merge',
+        photoIds: [sydney.photoIds.at(-1), rows[index + 1].photos[0].id],
+      });
+    });
   });
 });
