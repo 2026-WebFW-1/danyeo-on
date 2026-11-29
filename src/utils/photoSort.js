@@ -263,14 +263,16 @@ export function buildTripExcludeInputs(trip, photoId) {
   const exclude = { type: 'exclude', photoId };
   if (trip.renameAnchorId !== photoId) return [exclude];
 
-  const nextAnchor = trip.photos.find((photo) => photo.id !== photoId);
+  // 직접 넣은 사진은 되돌리면 이 여행에서 나가서, 남는 사진 중 직접 넣지 않은 사진에 먼저 걸어요.
+  const rest = trip.photos.filter((photo) => photo.id !== photoId);
+  const nextAnchor = rest.find((photo) => !trip.placedPhotoIds?.includes(photo.id)) ?? rest[0];
   // 마지막 사진이면 여행이 사라져서 이름을 옮길 곳이 없어요.
   if (!nextAnchor) return [exclude];
   return [{ type: 'rename', anchorPhotoId: nextAnchor.id, name: trip.name }, exclude];
 }
 
 /**
- * 07a에서 여행 이름을 바꿀 때 저장할 보정이에요. 기준 사진은 그 여행에 남아 있는 첫 사진이에요.
+ * 07a에서 여행 이름을 바꿀 때 저장할 보정이에요. 기준 사진은 그 여행에 남아 있는 첫 사진이에요(직접 넣은 사진은 건너뛰어요).
  *
  * 여행 ID(첫 사진)는 그 사진을 뺀 뒤에도 다시 계산이 끝날 때까지 그대로라, 여행 ID에 걸면 buildJourney가 뺀 사진을
  * 먼저 지운 뒤 rename을 찾지 못해 이름이 자동 이름으로 돌아가요.
@@ -281,7 +283,10 @@ export function buildTripExcludeInputs(trip, photoId) {
  */
 export function buildTripRenameInput(trip, name) {
   // 사진이 하나도 없는 여행은 표에 없어서(selectSortTrips) photos[0]은 늘 있어요.
-  return { type: 'rename', anchorPhotoId: trip.photos[0].id, name };
+  // 직접 넣은 사진은 되돌리면 이 여행에서 나가서, 직접 넣지 않은 첫 사진에 걸어요.
+  const anchor =
+    trip.photos.find((photo) => !trip.placedPhotoIds?.includes(photo.id)) ?? trip.photos[0];
+  return { type: 'rename', anchorPhotoId: anchor.id, name };
 }
 
 /**

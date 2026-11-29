@@ -159,8 +159,14 @@ export default function PhotoSortPage() {
   const handleSplit = (photoId) => add({ type: 'split', beforePhotoId: photoId });
   // 같은 자리를 두 번 나눴을 수 있어서, 그 줄을 떼어 낸 split을 모두 지우고 Journey 계산은 한 번만 해요.
   const handleUndoSplit = (trip) => removeMany(trip.splitCorrectionIds);
-  const handleMarkTransit = (city) =>
-    add({ type: 'transit', photoIds: city.photos.map((photo) => photo.id) });
+  // 직접 넣은 사진은 뺀다. 되돌린 뒤 다른 지점에 넣으면 그 지점까지 경유가 돼서예요.
+  const handleMarkTransit = (city) => {
+    const ownIds = city.photos.map((photo) => photo.id).filter((id) => !placedIds.has(id));
+    return add({
+      type: 'transit',
+      photoIds: ownIds.length > 0 ? ownIds : city.photos.map((photo) => photo.id),
+    });
+  };
   const handleUndoTransit = (city) => removeMany(city.transitCorrectionIds);
   // 묶음의 사진을 차례로 빼고 Journey 계산은 끝에 한 번만 해요(사진마다 add하면 사진 수만큼 계산해요).
   // 실패하면 던지고, 그 전까지 뺀 사진은 이미 묶음에서 빠져 있어서 다시 누르면 남은 사진만 빼요.

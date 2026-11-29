@@ -11,7 +11,8 @@ import { SORT_THUMB_COUNT } from '@/constants/photoSort';
  *
  * 의도:
  *  - [되돌리기]는 그 묶음을 넣은 place 보정을 지워요. 사진은 여행을 다시 정리한 뒤 위치 확인 필요로 돌아와요.
- *  - 넣은 지점의 사진을 모두 빼면 지점이 사라져요. 그때도 줄을 남겨 되돌릴 수 있게 하고, 지점 이름 대신 사정을 적어요.
+ *  - 넣은 지점의 사진을 모두 빼거나 그곳을 집으로 지정하면 지점이 여행에서 사라져요. 그때도 줄을 남겨 되돌릴 수 있게 하고,
+ *    지점 이름 대신 사정을 적어요.
  *  - 요청 중 · 실패는 이 줄에서만 쓰는 값이라 여기 둬요.
  *
  * @param {object} props
@@ -54,7 +55,7 @@ export default function PlacedRow({ group, canEdit, onUndo }) {
               {group.city} <span className="font-normal text-muted">{group.dateRange}</span>
             </>
           ) : (
-            '넣은 지점의 사진이 모두 빠져, 지금은 여행에 보이지 않아요'
+            '넣은 지점이 지금은 여행에 없어요(집이 됐거나 그곳 사진을 모두 뺐어요)'
           )}
         </p>
         <p className="text-sm text-muted">사진 {group.photos.length}장</p>

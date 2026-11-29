@@ -793,6 +793,21 @@ describe('위치 없는 사진을 지점에 넣기', () => {
       expect(rows.every((row) => row.placedPhotoIds.length === 0)).toBe(true);
     });
 
+    test('이름을 바꾸거나 옮길 때 기준 사진은 직접 넣지 않은 사진이에요', () => {
+      // given: 시드니 줄은 [첫 사진, 넣은 3장, 나머지 2장] 순서예요
+      const row = rowsOf(placedJourney).find((item) => item.id === SYDNEY);
+      const named = { ...row, name: '호주', renameAnchorId: SYDNEY };
+
+      // when: 이름의 기준인 첫 사진을 빼요
+      const [moved] = buildTripExcludeInputs(named, SYDNEY);
+      const renamed = buildTripRenameInput({ ...row, photos: row.photos.slice(1) }, '호주');
+
+      // then: 바로 다음 사진(넣은 사진)이 아니라 그 뒤의 위치 있는 사진에 걸어요
+      expect(row.photos[1].id).toBe(LOST[0]);
+      expect(moved).toEqual({ type: 'rename', anchorPhotoId: row.photos[4].id, name: '호주' });
+      expect(renamed.anchorPhotoId).toBe(row.photos[4].id);
+    });
+
     test('합칠 때 기준 사진은 직접 넣은 사진을 건너뛴 끝 사진이에요', () => {
       // given: 넣은 사진이 시드니 줄의 맨 끝에 놓인 Journey(지점에 사진이 한 장뿐일 때 이렇게 놓여요)
       const sydney = edge.stops.find((stop) => stop.id === SYDNEY);

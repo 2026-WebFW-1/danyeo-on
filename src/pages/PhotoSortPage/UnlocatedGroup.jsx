@@ -7,11 +7,6 @@ import { sortStopOptions } from '@/utils/photoSort';
 
 import StopPicker from './StopPicker';
 
-const FAIL_MESSAGE = {
-  exclude: '일부 사진을 빼지 못했어요. 다시 눌러 주세요.',
-  place: '사진을 지점에 넣지 못했어요. 다시 눌러 주세요.',
-};
-
 /**
  * 07b 위치 확인 필요의 날짜 묶음 하나예요. 날짜 · 장수 | 안내 | [지점에 넣기] · [타임라인에서 제외], 아래로 사진 미리보기.
  *
@@ -29,7 +24,8 @@ const FAIL_MESSAGE = {
  *    일부만 실패하면 실패한 사진만 남아서, 다시 누르면 남은 사진만 빼요.
  *  - 피그마 07b의 추정 위치 · 확신 · [모두 ○○로]와, 새 위치를 지도에서 찍는 [직접 지정](C109)은 다루지 않아요.
  *  - 사진은 앞에서부터 SORT_GROUP_PREVIEW_COUNT장만 보여 주고 나머지는 +N으로 적어요. 묶음이 화면 가까이 왔을 때 그려요.
- *  - 펼침 · 요청 중 · 실패는 이 묶음에서만 쓰는 값이라 여기 둬요.
+ *  - 펼침 · 요청 중 · 실패는 이 묶음에서만 쓰는 값이라 여기 둬요. 실패 안내는 누른 버튼 가까이에 둬요:
+ *    제외는 머리 줄의 버튼 아래, 넣기는 목록의 확정 줄(StopPicker)이에요.
  *
  * @param {object} props
  * @param {import('@/utils/photoSort').UnlocatedGroup} props.group
@@ -107,9 +103,9 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
               {working === 'exclude' ? '제외하는 중…' : '타임라인에서 제외'}
             </button>
           </div>
-          {failed && (
+          {failed === 'exclude' && (
             <p role="alert" className="text-sm text-accent">
-              {FAIL_MESSAGE[failed]}
+              일부 사진을 빼지 못했어요. 다시 눌러 주세요.
             </p>
           )}
         </div>
@@ -137,6 +133,7 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
             options={sortStopOptions(stopOptions, group.date ? group.key : null)}
             photoCount={group.photos.length}
             isWorking={working === 'place'}
+            hasFailed={failed === 'place'}
             onConfirm={handlePlace}
           />
         </div>

@@ -1288,7 +1288,9 @@ describe('PhotoSortPage 위치 없는 사진을 지점에 넣기', () => {
 
     await click(buttonByText('이 지점에 넣기'));
 
-    expect(container.querySelector('[role="alert"]').textContent).toContain(
+    // 누른 버튼 옆, 확정 줄의 안내 자리에 알려요.
+    const confirmRow = buttonByText('이 지점에 넣기').parentElement;
+    expect(confirmRow.querySelector('[role="alert"]').textContent).toContain(
       '사진을 지점에 넣지 못했어요',
     );
     expect(stopRows().length).toBeGreaterThan(0);
@@ -1333,6 +1335,36 @@ describe('PhotoSortPage 위치 없는 사진을 지점에 넣기', () => {
     expect(corrections.add).toHaveBeenCalledExactlyOnceWith({
       type: 'place',
       photoIds: ['p_nodate', SYDNEY],
+    });
+  });
+
+  test('[경유로 처리]는 그 지점에 직접 넣은 사진을 transit 보정에 넣지 않아요', async () => {
+    // given: 경유 보정이 없어 도하가 경유 후보인 edge에서, 도하 지점에 위치 없는 사진 한 장을 넣었어요
+    const doha = edge.stops.find((stop) => stop.city === '도하');
+    const place = { id: 'c_place', type: 'place', photoIds: [LOST[0], doha.id] };
+    const findPlace = (lat, lng) =>
+      edgeGroup.stops.reduce((nearest, stop) =>
+        Math.hypot(stop.lat - lat, stop.lng - lng) <
+        Math.hypot(nearest.lat - lat, nearest.lng - lng)
+          ? stop
+          : nearest,
+      ).place;
+    const journey = await buildJourney(edgeSeed.photos, [place], findPlace);
+    vi.mocked(useJourney).mockReturnValue({ journey, status: 'ready', error: null });
+    mockCorrections({ corrections: [place] });
+    await render('/edit/photos');
+    expect(journey.stops.find((stop) => stop.id === doha.id).photoIds).toEqual([
+      ...doha.photoIds,
+      LOST[0],
+    ]);
+
+    // when
+    await click(container.querySelector('button[aria-label="도하 경유로 처리"]'));
+
+    // then
+    expect(corrections.add).toHaveBeenCalledExactlyOnceWith({
+      type: 'transit',
+      photoIds: doha.photoIds,
     });
   });
 
