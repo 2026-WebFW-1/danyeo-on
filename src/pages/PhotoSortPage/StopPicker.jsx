@@ -86,7 +86,7 @@ export default function StopPicker({ name, options, photoCount, isWorking, hasFa
           type="button"
           disabled={!selected || isWorking}
           onClick={() => onConfirm(selected)}
-          className="shrink-0 bg-ink px-5 py-3 text-md font-bold text-white disabled:bg-line disabled:text-dim"
+          className="shrink-0 bg-ink px-5 py-3 text-md font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:bg-line disabled:text-dim"
         >
           {isWorking ? '넣는 중…' : '이 지점에 넣기'}
         </button>

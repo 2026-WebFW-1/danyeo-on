@@ -88,7 +88,7 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
                 }
                 onClick={() => setIsOpen((prev) => !prev)}
                 disabled={!canEdit || working !== null}
-                className="border border-ink bg-white px-5 py-3 text-md font-bold text-ink disabled:border-line disabled:bg-line disabled:text-dim"
+                className="border border-ink bg-white px-5 py-2.75 text-md font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:border-line disabled:bg-line disabled:text-dim"
               >
                 {isOpen ? '닫기' : '지점에 넣기'}
               </button>
@@ -98,7 +98,7 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
               onClick={handleExclude}
               disabled={!canEdit || working !== null}
               aria-label={`${title} 사진 ${group.photos.length}장 타임라인에서 제외`}
-              className="bg-ink px-5 py-3 text-md font-bold text-white disabled:bg-dim"
+              className="bg-ink px-5 py-3 text-md font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:bg-dim"
             >
               {working === 'exclude' ? '제외하는 중…' : '타임라인에서 제외'}
             </button>

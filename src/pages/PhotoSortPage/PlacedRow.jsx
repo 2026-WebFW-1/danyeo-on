@@ -24,7 +24,7 @@ export default function PlacedRow({ group, canEdit, onUndo }) {
   const [isWorking, setIsWorking] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const thumbs = group.photos.slice(0, SORT_THUMB_COUNT);
-  const place = group.city ?? '지점 없음';
+  const place = group.city ?? '지금은 없는 지점';
 
   const handleUndo = async () => {
     setIsWorking(true);
@@ -66,7 +66,7 @@ export default function PlacedRow({ group, canEdit, onUndo }) {
           onClick={handleUndo}
           disabled={!canEdit || isWorking}
           aria-label={`${place}에 넣은 사진 ${group.photos.length}장 되돌리기`}
-          className="border border-ink bg-white px-5 py-2.5 text-md font-bold text-ink disabled:border-line disabled:bg-line disabled:text-dim"
+          className="border border-ink bg-white px-5 py-2.5 text-md font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:border-line disabled:bg-line disabled:text-dim"
         >
           {isWorking ? '되돌리는 중…' : '되돌리기'}
         </button>
