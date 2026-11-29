@@ -22,15 +22,16 @@ describe('위치 없는 사진을 넣을 지점 풀기', () => {
 
   test('마지막 사진이 기준 사진이고, 앞의 사진마다 기준 사진을 붙여 돌려줘요', () => {
     // given
-    const corrections = [place('c1', ['noGps1', 'noDate', 'seoul'])];
+    const photoIds = ['noGps1', 'noDate', 'seoul'];
+    const corrections = [place('c1', photoIds)];
 
     // when
     const result = collectPlacements(corrections, byId);
 
     // then
     expect(result).toEqual([
-      { photoId: 'noGps1', correctionId: 'c1', anchor: seoulAnchor, earlier: [] },
-      { photoId: 'noDate', correctionId: 'c1', anchor: seoulAnchor, earlier: [] },
+      { photoId: 'noGps1', correctionId: 'c1', anchor: seoulAnchor, photoIds, earlier: [] },
+      { photoId: 'noDate', correctionId: 'c1', anchor: seoulAnchor, photoIds, earlier: [] },
     ]);
   });
 
@@ -60,6 +61,26 @@ describe('위치 없는 사진을 넣을 지점 풀기', () => {
       ['noGps1', 'c2', 'tokyo'],
       ['noGps2', 'c1', 'seoul'],
     ]);
+  });
+
+  test('마지막 보정에 밀린 보정은 저장된 photoIds 그대로 오래된 순서로 earlier에 남아요', () => {
+    // given
+    const corrections = [
+      place('c1', ['noGps1', 'noGps2', 'seoul']),
+      place('c2', ['noGps1', 'tokyo']),
+      place('c3', ['noGps1', 'tokyo']),
+    ];
+
+    // when
+    const [noGps1, noGps2] = collectPlacements(corrections, byId);
+
+    // then
+    expect(noGps1.earlier).toEqual([
+      { correctionId: 'c1', photoIds: ['noGps1', 'noGps2', 'seoul'] },
+      { correctionId: 'c2', photoIds: ['noGps1', 'tokyo'] },
+    ]);
+    expect(noGps1.photoIds).toEqual(['noGps1', 'tokyo']);
+    expect(noGps2.earlier).toEqual([]);
   });
 
   test('기준 사진을 영구 삭제해 넣을 사진만 남았으면 지정이 풀려요', () => {
