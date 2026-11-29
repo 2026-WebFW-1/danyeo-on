@@ -4,6 +4,7 @@ import { calcDistanceKm } from '@/utils/distance';
 import { group } from '@/utils/journey/group';
 import { collectMergeSpans } from '@/utils/journey/mergeSpans';
 import { findPinnedHome } from '@/utils/journey/pinnedHome';
+import { collectPlacements } from '@/utils/journey/placements';
 import { calcTravelHours, legMode } from '@/utils/legMode';
 import { toLocalDate } from '@/utils/localDate';
 
@@ -199,6 +200,17 @@ const collectTransitPhotoIds = (transitCorrections) =>
   new Set(transitCorrections.flatMap((correction) => correction.photoIds));
 
 /**
+ * 지점의 사진 중 사용자가 직접 넣은 사진(place 보정)을 뺀 것입니다. 지점에 닿고 떠난 시각은 이 사진으로 정합니다.
+ * 지점에는 위치가 있는 사진이 한 장 이상 있어서 빈 배열이 되지 않습니다.
+ *
+ * @param {{ photoIds: string[] }} stop
+ * @param {Set<string>} placedIds
+ * @returns {string[]} 시각 순
+ */
+const pickTimedIds = (stop, placedIds) =>
+  placedIds.size > 0 ? stop.photoIds.filter((id) => !placedIds.has(id)) : stop.photoIds;
+
+/**
  * 챕터 지점에 주소(slug)를 붙입니다. 주소 규칙은 chapterSlug 하나로 둡니다.
  * 도시 이름의 /·?·# 같은 글자를 바꾸고, 바꾼 뒤 겹치면 -2, -3을 붙여요. 앞서 쓴 주소를 모아 넘겨요.
  *
@@ -223,7 +235,7 @@ function attachChapterSlugs(stops) {
  * @param {import('@/types').GroupStop[]} groupStops 집 포함, 시각 순
  * @param {Map<string, import('@/types').Place>} placeByStopId
  * @param {Set<string>} transitPhotoIds
- * @param {{ photoById: Map<string, import('@/types').Photo>, tripIdByStopId: Map<string, string> }} lookup
+ * @param {{ photoById: Map<string, import('@/types').Photo>, tripIdByStopId: Map<string, string>, placedIds: Set<string> }} lookup
  * @returns {import('@/types').Stop[]}
  */
 function buildStops(groupStops, placeByStopId, transitPhotoIds, lookup) {
@@ -231,6 +243,8 @@ function buildStops(groupStops, placeByStopId, transitPhotoIds, lookup) {
     .filter((stop) => !stop.isHome)
     .map((stop) => {
       const stopPhotos = stop.photoIds.map((id) => lookup.photoById.get(id));
+      // 직접 넣은 사진은 찍은 시각이 없거나 지점의 기간 밖일 수 있어서, 기간은 그 사진을 빼고 정합니다.
+      const timedIds = pickTimedIds(stop, lookup.placedIds);
       const { city, country, cc } = placeByStopId.get(stop.id);
 
       return {
@@ -241,8 +255,8 @@ function buildStops(groupStops, placeByStopId, transitPhotoIds, lookup) {
         city,
         country,
         cc,
-        from: withOffset(stopPhotos[0]),
-        to: withOffset(stopPhotos.at(-1)),
+        from: withOffset(lookup.photoById.get(timedIds[0])),
+        to: withOffset(lookup.photoById.get(timedIds.at(-1))),
         days: stop.days,
         chapter: stop.chapter,
         slug: null, // 챕터만 attachChapterSlugs가 채워요
@@ -268,25 +282,27 @@ function buildStops(groupStops, placeByStopId, transitPhotoIds, lookup) {
  *
  * @param {import('@/types').GroupStop[]} groupStops 집 포함, 시각 순
  * @param {Map<string, import('@/types').Stop>} stopById 집이 아닌 지점
+ * @param {Set<string>} placedIds 직접 넣은 사진. 도착 · 출발 사진으로 쓰지 않습니다
  * @returns {(import('@/types').GroupStop & { firstPhotoId: string, lastPhotoId: string })[]}
  *   firstPhotoId: 이 점에 도착한 사진 / lastPhotoId: 이 점에서 떠난 사진
  */
-function pickLinePoints(groupStops, stopById) {
+function pickLinePoints(groupStops, stopById, placedIds) {
   const points = [];
 
   for (const stop of groupStops) {
     if (!stop.isHome && stopById.get(stop.id).transit) continue;
 
+    const timedIds = pickTimedIds(stop, placedIds);
     const prev = points.at(-1);
     if (stop.isHome && prev?.isHome) {
       // 합친 집에서 다음 여행으로 떠나는 사진은 뒤쪽 집 지점의 마지막 사진입니다.
-      prev.lastPhotoId = stop.photoIds.at(-1);
+      prev.lastPhotoId = timedIds.at(-1);
       // group의 지점을 건드리지 않게 새 배열로 바꿉니다.
       prev.photoIds = [...prev.photoIds, ...stop.photoIds];
       continue;
     }
 
-    points.push({ ...stop, firstPhotoId: stop.photoIds[0], lastPhotoId: stop.photoIds.at(-1) });
+    points.push({ ...stop, firstPhotoId: timedIds[0], lastPhotoId: timedIds.at(-1) });
   }
 
   return points;
@@ -611,7 +627,7 @@ const buildHome = (home, place) => (home ? { ...home, city: place.city, cc: plac
 
 /**
  * 사진과 보정으로 화면이 받는 Journey를 만듭니다. 순서만 정하고, 일은 단계마다 함수가 합니다.
- * 순서: exclude 사진 빼기 -> group(split으로 나누고 merge로 합치기) -> 지점 이름 및 경유 -> 구간(집 포함, 직접 지정한 집은 여행 사이에 끼움) -> 여행 이름 및 이동 수단 보정
+ * 순서: exclude 사진 빼기 -> group(split으로 나누고 merge로 합치고 place로 위치 없는 사진 넣기) -> 지점 이름 및 경유 -> 구간(집 포함, 직접 지정한 집은 여행 사이에 끼움) -> 여행 이름 및 이동 수단 보정
  * 규칙은 my-journey의 mock/journey-fixture.mjs와 같아서, seed를 넣으면 fixtures의 *.journey.json과 같게 나옵니다.
  *
  * @param {import('@/types').Photo[]} photos 올린 사진 전부. 순서는 상관없습니다
@@ -629,10 +645,13 @@ export async function buildJourney(photos, corrections, findPlace) {
   const splitAts = collectSplitAts(filterByType(corrections, 'split'), allPhotosById);
   const mergeSpans = collectMergeSpans(corrections, allPhotosById, excludedIds);
   const pinnedHome = findPinnedHome(corrections, allPhotosById);
-  const grouped = group(keptPhotos, splitAts, mergeSpans, pinnedHome); // { home, stops, trips, unlocated }
+  const placements = collectPlacements(corrections, allPhotosById);
+  const grouped = group(keptPhotos, splitAts, mergeSpans, pinnedHome, placements); // { home, stops, trips, unlocated }
   const lookup = {
     photoById: indexById(keptPhotos),
     tripIdByStopId: mapTripIdByStopId(grouped.trips),
+    // 위치 없는 사진이 지점에 있으면서 place 보정에 있으면 직접 넣은 사진입니다. 자동으로 넣기보다 직접 넣기가 먼저라서요.
+    placedIds: new Set(placements.map((placement) => placement.photoId)),
   };
 
   const places = await findPlaces(grouped, findPlace);
@@ -640,7 +659,7 @@ export async function buildJourney(photos, corrections, findPlace) {
   const stops = buildStops(grouped.stops, places.byStopId, transitPhotoIds, lookup);
   const stopById = indexById(stops);
 
-  const linePoints = pickLinePoints(grouped.stops, stopById);
+  const linePoints = pickLinePoints(grouped.stops, stopById, lookup.placedIds);
   // 집은 지점(Stop)이 아니라서 나라 코드를 집 이름에서 가져옵니다.
   const ccOf = (point) => (point.isHome ? places.home.cc : stopById.get(point.id).cc);
   const modeCorrections = filterByType(corrections, 'mode');

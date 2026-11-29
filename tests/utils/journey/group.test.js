@@ -712,3 +712,253 @@ describe('group 집 직접 지정', () => {
     expect(result.home).toEqual({ lat: stop.lat, lng: stop.lng, source: 'user' });
   });
 });
+
+describe('group 위치 없는 사진을 지점에 직접 넣기', () => {
+  const SEOUL = { lat: 37.5, lng: 127 };
+  const BUSAN = { lat: 35.1, lng: 129 };
+  const photo = (id, takenAt, place) => ({ id, takenAt, offset: '+09:00', ...place });
+  const noGps = (id, takenAt) => ({ id, takenAt, offset: '+09:00', lat: null, lng: null });
+  const noDate = (id) => ({ id, takenAt: null, offset: null, lat: null, lng: null });
+  /** collectPlacements가 돌려주는 모양이에요. 기준 사진의 시각과 좌표를 같이 들어요. */
+  const placeAt = (photoId, anchor) => ({
+    photoId,
+    correctionId: 'c1',
+    anchor: {
+      photoId: anchor.id,
+      at: Date.parse(`${anchor.takenAt}${anchor.offset}`),
+      lat: anchor.lat,
+      lng: anchor.lng,
+    },
+  });
+
+  // 부산에 1/10 18시 · 1/12 11시. 사이의 1/11 사진은 앞뒤가 12시간 넘게 떨어져 자동으로는 못 넣어요.
+  const first = photo('first', '2026-01-10T18:00:00', BUSAN);
+  const last = photo('last', '2026-01-12T11:00:00', BUSAN);
+  const home = [
+    photo('h1', '2025-12-01T10:00:00', SEOUL),
+    photo('h2', '2025-12-02T10:00:00', SEOUL),
+    photo('h3', '2025-12-03T10:00:00', SEOUL),
+  ];
+  const middle = noGps('middle', '2026-01-11T13:00:00');
+
+  test('넣지 않으면 위치 확인 필요에 남아요', () => {
+    // when
+    const result = group([...home, first, last, middle]);
+
+    // then
+    expect(result.unlocated).toEqual(['middle']);
+    expect(findStopOf(result, 'middle')).toBeUndefined();
+  });
+
+  test('기준 사진이 든 지점에 시각 순서로 들어가고, 지점의 중심 · 기간과 여행은 그대로예요', () => {
+    // given
+    const photos = [...home, first, last, middle];
+    const before = group(photos);
+
+    // when
+    const result = group(photos, [], [], null, [placeAt('middle', first)]);
+
+    // then
+    const stop = findStopOf(result, 'middle');
+    expect(stop.photoIds).toEqual(['first', 'middle', 'last']);
+    expect(result.unlocated).toEqual([]);
+    const { photoIds: _photoIds, ...rest } = stop;
+    const { photoIds: _beforeIds, ...beforeRest } = findStopOf(before, 'first');
+    expect(rest).toEqual(beforeRest);
+    expect(result.trips).toEqual(before.trips);
+    expect(result.home).toEqual(before.home);
+  });
+
+  test('찍은 시각이 없는 사진은 마지막 사진 바로 앞에 놓여요', () => {
+    // given
+    const photos = [...home, first, last, middle, noDate('n1'), noDate('n2')];
+    const placements = [placeAt('n1', first), placeAt('middle', first), placeAt('n2', last)];
+
+    // when
+    const result = group(photos, [], [], null, placements);
+
+    // then: 지점의 첫 사진과 마지막 사진은 위치 있는 사진 그대로예요
+    const stop = findStopOf(result, 'n1');
+    expect(stop.photoIds).toEqual(['first', 'middle', 'n1', 'n2', 'last']);
+    expect(stop.days).toBe(3);
+    expect(result.unlocated).toEqual([]);
+  });
+
+  test('지점의 기간 밖에 찍은 사진을 넣어도 지점과 여행의 기간이 늘지 않아요', () => {
+    // given: 한 해 전과 한 달 뒤에 찍은 사진
+    const early = noGps('early', '2025-01-01T09:00:00');
+    const late = noGps('late', '2026-02-20T09:00:00');
+    const photos = [...home, first, last, early, late];
+    const before = group(photos);
+
+    // when
+    const result = group(photos, [], [], null, [placeAt('late', first), placeAt('early', first)]);
+
+    // then
+    const stop = findStopOf(result, 'early');
+    expect(stop.photoIds).toEqual(['first', 'early', 'late', 'last']);
+    expect(stop.from).toBe('2026-01-10T18:00:00');
+    expect(stop.to).toBe('2026-01-12T11:00:00');
+    expect(stop.days).toBe(3);
+    expect(result.trips).toEqual(before.trips);
+  });
+
+  test('지점에 사진이 한 장뿐이면 그 사진 뒤에 놓여요', () => {
+    // given
+    const photos = [...home, first, middle, noDate('n1')];
+
+    // when
+    const result = group(photos, [], [], null, [placeAt('n1', first), placeAt('middle', first)]);
+
+    // then
+    const stop = findStopOf(result, 'first');
+    expect(stop.photoIds).toEqual(['first', 'middle', 'n1']);
+    expect(stop.from).toBe('2026-01-10T18:00:00');
+    expect(stop.to).toBe('2026-01-10T18:00:00');
+    expect(stop.days).toBe(1);
+  });
+
+  test('자동으로 들어갈 사진도 직접 넣은 지점이 먼저예요', () => {
+    // given: auto는 부산 사진 사이 1시간 뒤라 자동으로 부산에 들어가요
+    const auto = noGps('auto', '2026-01-10T19:00:00');
+    const near = photo('near', '2026-01-10T20:00:00', BUSAN);
+    const photos = [...home, first, near, auto];
+    expect(findStopOf(group(photos), 'auto').id).toBe('first');
+
+    // when: 서울(집) 지점에 직접 넣어요
+    const result = group(photos, [], [], null, [placeAt('auto', home[0])]);
+
+    // then
+    expect(findStopOf(result, 'auto').id).toBe('h1');
+    expect(findStopOf(result, 'first').photoIds).toEqual(['first', 'near']);
+  });
+
+  test('위치가 있는 사진과 받지 않은 사진은 넣지 않아요', () => {
+    // given: last는 위치가 있고, gone은 07에서 빼서 받은 사진에 없어요
+    const photos = [...home, first, last];
+    const before = group(photos);
+
+    // when
+    const result = group(photos, [], [], null, [placeAt('last', home[0]), placeAt('gone', first)]);
+
+    // then
+    expect(result).toEqual(before);
+  });
+
+  test('한 지점이 나누는 시각으로 갈라졌으면 기준 사진이 든 쪽으로 가요', () => {
+    // given: 부산 1/10 · 1/12 사이를 1/11 00시에 나눠요
+    const photos = [...home, first, last, noDate('n1'), noDate('n2')];
+    const splitAt = Date.parse('2026-01-11T00:00:00+09:00');
+
+    // when
+    const result = group(photos, [splitAt], [], null, [placeAt('n1', first), placeAt('n2', last)]);
+
+    // then
+    expect(findStopOf(result, 'n1').id).toBe('first');
+    expect(findStopOf(result, 'n2').id).toBe('last');
+    expect(result.trips).toHaveLength(2);
+  });
+
+  describe('기준 사진을 07에서 뺐을 때', () => {
+    const more = photo('more', '2026-01-11T09:00:00', BUSAN);
+
+    test('기준 사진이 들어갔을 지점을 시각과 좌표로 찾아 넣어요', () => {
+      // given: 기준 사진 first는 뺀 사진이라 받은 사진에 없어요
+      const photos = [...home, more, last, noDate('n1')];
+
+      // when
+      const result = group(photos, [], [], null, [placeAt('n1', first)]);
+
+      // then
+      expect(findStopOf(result, 'n1').id).toBe('more');
+      expect(result.unlocated).toEqual([]);
+    });
+
+    test('같은 곳을 두 번 들렀으면 시각이 가까운 지점에 넣어요', () => {
+      // given: 부산 1/11 · 서울(집) 1/20 · 부산 3/1. 기준 사진은 1/10 부산이에요
+      const again = photo('again', '2026-03-01T10:00:00', BUSAN);
+      const between = photo('h4', '2026-01-20T10:00:00', SEOUL);
+      const photos = [...home, more, between, again, noDate('n1')];
+
+      // when
+      const result = group(photos, [], [], null, [placeAt('n1', first)]);
+
+      // then
+      expect(findStopOf(result, 'n1').id).toBe('more');
+    });
+
+    test('기준 사진과 지점 사이에 나누는 시각이 있으면 그 지점에는 넣지 않아요', () => {
+      // given: 기준 사진(1/10 18시) 뒤 1/11 00시에 나눠서, 1/11 부산 지점은 다른 여행이에요
+      const photos = [...home, more, last, noDate('n1')];
+      const splitAt = Date.parse('2026-01-11T00:00:00+09:00');
+
+      // when
+      const result = group(photos, [splitAt], [], null, [placeAt('n1', first)]);
+
+      // then
+      expect(result.unlocated).toEqual(['n1']);
+    });
+
+    test('가까운 지점이 없으면 위치 확인 필요로 돌아가요', () => {
+      // given: 부산 사진이 하나도 남지 않았어요
+      const photos = [...home, noDate('n1')];
+
+      // when
+      const result = group(photos, [], [], null, [placeAt('n1', first)]);
+
+      // then
+      expect(result.unlocated).toEqual(['n1']);
+    });
+
+    test('21일 넘게 떨어진 지점에는 넣지 않아요', () => {
+      // given: 남은 부산 사진은 기준 사진보다 두 달 뒤예요
+      const again = photo('again', '2026-03-10T10:00:00', BUSAN);
+      const photos = [...home, again, noDate('n1')];
+
+      // when
+      const result = group(photos, [], [], null, [placeAt('n1', first)]);
+
+      // then
+      expect(result.unlocated).toEqual(['n1']);
+    });
+  });
+
+  test.each([
+    ['seojin', seojinSeed, seojinGroup],
+    ['edge', edgeSeed, edgeGroup],
+    ['empty', emptySeed, emptyGroup],
+  ])('넣은 사진이 없으면 %s의 결과가 fixture 그대로예요', (_, seed, fixture) => {
+    // when
+    const result = group(seed.photos, [], [], null, []);
+
+    // then
+    expect(result).toEqual(toExpected(fixture));
+  });
+
+  test('edge의 시드니에서 위치가 꺼져 있던 하루 사진 3장을 시드니 지점에 넣어요', () => {
+    // given: 2026-01-11의 10시 · 13시 · 16시 사진. 앞(1/10 18시) · 뒤(1/12 11시) 사진이 12시간 넘게 떨어져 자동으로는 남아요
+    const byId = new Map(edgeSeed.photos.map((item) => [item.id, item]));
+    const lostIds = ['p_6a6b8f', 'p_f0656b', 'p_1b0115'];
+    const before = group(edgeSeed.photos);
+    expect(before.unlocated).toEqual(expect.arrayContaining(lostIds));
+    const sydney = findStopOf(before, 'p_0b4ad7');
+
+    // when
+    const result = group(
+      edgeSeed.photos,
+      [],
+      [],
+      null,
+      lostIds.map((id) => placeAt(id, byId.get('p_0b4ad7'))),
+    );
+
+    // then
+    const stop = findStopOf(result, 'p_0b4ad7');
+    expect(stop.photoIds).toEqual(
+      sydney.photoIds.toSpliced(sydney.photoIds.indexOf('p_0b4ad7') + 1, 0, ...lostIds),
+    );
+    expect({ ...stop, photoIds: sydney.photoIds }).toEqual(sydney);
+    expect(result.unlocated).toEqual(before.unlocated.filter((id) => !lostIds.includes(id)));
+    expect(result.trips).toEqual(before.trips);
+  });
+});
