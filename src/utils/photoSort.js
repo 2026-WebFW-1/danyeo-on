@@ -508,7 +508,7 @@ export function cascadeDeletedPhoto(corrections, photoId) {
       return { ...correction, beforePhotoId: null };
     }
     // home은 merge처럼 지운 사진만 빠져요. 빈 photoIds는 자동 판단으로 돌아가요(findPinnedHome).
-    // place도 지운 사진만 빠져요. 기준 사진이 빠지면 넣은 사진이 위치 확인 필요로 돌아가요(collectPlacements).
+    // place도 지운 사진만 빠져요. 서버는 기준 사진이 빠진 보정을 지우지만(BE #16) 남아 있어도 넣은 사진은 위치 확인 필요로 돌아가요(collectPlacements).
     if (
       (correction.type === 'merge' || correction.type === 'home' || correction.type === 'place') &&
       Array.isArray(correction.photoIds)
