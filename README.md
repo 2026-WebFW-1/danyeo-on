@@ -35,29 +35,64 @@
 
 ## 실행 방법
 
-**Node 26**과 **pnpm**이 필요해요. 설치 방법은 [기여 가이드](CONTRIBUTING.md#처음-세팅하기)를 참고해 주세요.
+> 패키지 매니저는 **pnpm**이에요. `npm install` · `npm start`는 막혀 있어서 오류가 나요. 아래 명령을 순서대로 따라 해 주세요.
+
+### 실행 환경
+
+| 항목     | 버전                                                                             |
+| -------- | -------------------------------------------------------------------------------- |
+| Node     | 26 (`.nvmrc`에 적혀 있어요)                                                      |
+| pnpm     | 12. 설치한 버전이 달라도 프로젝트에 고정된 버전(12.9.1)을 자동으로 받아 실행해요 |
+| 브라우저 | Chrome 최신 버전                                                                 |
+
+pnpm이 없으면 한 번만 설치해 주세요.
+
+```bash
+npm install -g pnpm
+```
+
+### 1. 소스 준비
+
+압축 파일로 받았다면 압축을 풀고 그 폴더(이 README가 있는 곳)에서 터미널을 열어요. git으로 받는다면 아래처럼 해요.
 
 ```bash
 git clone https://github.com/2026-WebFW-1/danyeo-on.git
 cd danyeo-on
-pnpm install
-cp .env.example .env.local
-pnpm dev
 ```
 
-브라우저에서 http://localhost:5173 을 열면 돼요.
+### 2. 환경 변수
 
-### 환경 변수
+로그인과 데이터 저장은 Supabase 서버를 써요. 서버 주소와 키를 최상위 폴더의 `.env.local`에서 읽어요.
 
-`.env.local`에 Supabase 주소와 publishable 키를 넣어요. 이 파일은 git에 올라가지 않아요.
+- **제출 파일로 받았다면** 값이 든 `.env.local`이 이미 들어 있어서 할 일이 없어요.
+- **git으로 받았다면** 이 파일은 git에 올라가지 않아서 직접 만들어야 해요. `cp .env.example .env.local`로 만든 뒤 아래 두 값을 넣어요. 값은 Supabase 대시보드에서 확인하고, 대시보드 주소는 [danyeo-on-be README](https://github.com/2026-WebFW-1/danyeo-on-be#readme)에 있어요.
 
 | 이름                            | 값                                                |
 | ------------------------------- | ------------------------------------------------- |
 | `VITE_SUPABASE_URL`             | Supabase 프로젝트 주소                            |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | publishable 키 (브라우저에 그대로 보이는 공개 키) |
 
-값은 Supabase 대시보드에서 확인해요. 대시보드 주소는 [danyeo-on-be README](https://github.com/2026-WebFW-1/danyeo-on-be#readme)에 있어요.
-값이 없으면 로그인과 데이터 요청이 실패해요.
+값이 없으면 화면은 뜨지만 로그인할 때 "서버에 연결하지 못했어요"가 나와요.
+
+### 3. 설치하고 실행
+
+```bash
+pnpm install
+pnpm dev
+```
+
+브라우저에서 http://localhost:5173 을 열면 로그인 화면이 나와요. 아래 [데모 계정](#데모-계정)의 버튼을 누르면 바로 들어가요. 서버는 터미널에서 `Ctrl + C`로 꺼요.
+
+### 4. 빌드해서 실행
+
+배포용으로 빌드한 결과를 보려면 아래처럼 해요. 빌드 결과는 `dist/`에 생겨요.
+
+```bash
+pnpm build
+pnpm preview
+```
+
+브라우저에서 http://localhost:4173 을 열면 돼요. 빌드한 화면에는 데모 계정 버튼이 없어서 이메일과 비밀번호를 직접 입력해요.
 
 ### 데모 계정
 
@@ -73,7 +108,7 @@ pnpm dev
 
 > 데모 계정에서 이름 바꾸기 · 사진 빼기 같은 보정을 저장하면 그 계정의 여행이 다시 계산되어 저장돼요. 모두가 같이 보는 데이터라서, 확인이 끝나면 되돌려 주세요.
 
-`empty@demo.local`에 [public/test-photos](public/test-photos/README.md)의 테스트 사진을 올려 볼 수 있어요. 앱에는 사진을 한 번에 지우는 기능이 없어서, 빈 계정을 처음 상태로 비우고 싶을 때는 `scripts/reset-empty.mjs`를 사용해 주세요. 위의 `.env.local`을 그대로 써요.
+사진 올리기를 직접 해 보려면 `empty@demo.local`로 로그인해서 [+ 사진 추가]를 누르고, `public/test-photos` 폴더를 [폴더 고르기]로 고르거나 화면에 끌어다 놓아요. 어떤 사진이 들어 있고 어떻게 정리되는지는 [public/test-photos/README.md](public/test-photos/README.md)에 있어요. 앱에는 사진을 한 번에 지우는 기능이 없어서, 빈 계정을 처음 상태로 비우고 싶을 때는 `scripts/reset-empty.mjs`를 사용해 주세요. 위의 `.env.local`을 그대로 써요.
 
 ```bash
 node --env-file=.env.local scripts/reset-empty.mjs        # 남은 개수만 보여 줌
