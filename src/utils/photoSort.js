@@ -720,7 +720,7 @@ export function buildPlaceInput(photoIds, option) {
  *
  * @typedef {object} PlacedGroup
  * @property {string} key 그 보정의 ID
- * @property {string[]} correctionIds [되돌리기]가 지울 보정
+ * @property {string[]} correctionIds [되돌리기]가 지울 보정. 같은 사진을 같은 지점에 겹쳐 넣은 보정도 모두 들어요
  * @property {import('@/types').PhotoRef[]} photos 넣은 사진. 뺀 사진은 빠져 있어요
  * @property {string | null} city 넣은 지점의 도시. 지점을 못 찾으면 null
  * @property {string | null} dateRange 넣은 지점의 머문 기간
@@ -730,6 +730,8 @@ export function buildPlaceInput(photoIds, option) {
  * 지점에 넣은 사진을 넣은 묶음별로 보여 줘요. 되돌릴 수 있게 07b 아래에 그려요. 최근에 넣은 묶음이 앞이에요.
  * 지점은 기준 사진이 든 지점이에요. 기준 사진을 빼서 지점에 없으면 넣은 사진이 든 지점을 찾고,
  * 그것도 없으면(그곳 사진을 모두 뺌) 지점 없이 보여 줘서 되돌릴 수 있게 해요.
+ * 같은 사진을 같은 지점에 두 번 넣어 place 보정이 겹쳤으면(같은 순간에 두 번 눌렀던 계정, #300) 줄은 하나로 보이고,
+ * 겹친 보정을 모두 correctionIds에 담아 [되돌리기] 한 번에 사진이 돌아와요.
  *
  * @param {import('@/types').Journey | null | undefined} journey
  * @param {import('@/utils/journey/placements').Placement[]} placements selectPlacements의 값
@@ -747,10 +749,10 @@ export function selectPlacedGroups(journey, placements, photos, excludedIds) {
   /** @type {Map<string, PlacedGroup>} */
   const byCorrectionId = new Map();
 
-  for (const { photoId, correctionId, anchor } of placements) {
+  for (const { photoId, correctionId, anchor, earlier } of placements) {
     if (excludedIds.has(photoId)) continue;
+    const stop = stopByPhotoId.get(anchor.photoId) ?? stopByPhotoId.get(photoId);
     if (!byCorrectionId.has(correctionId)) {
-      const stop = stopByPhotoId.get(anchor.photoId) ?? stopByPhotoId.get(photoId);
       byCorrectionId.set(correctionId, {
         key: correctionId,
         correctionIds: [correctionId],
@@ -759,9 +761,16 @@ export function selectPlacedGroups(journey, placements, photos, excludedIds) {
         dateRange: stop ? formatDateRange(stop.from, stop.to) : null,
       });
     }
-    byCorrectionId
-      .get(correctionId)
-      .photos.push({ id: photoId, fileKey: photoById.get(photoId)?.fileKey ?? null });
+    const group = byCorrectionId.get(correctionId);
+    group.photos.push({ id: photoId, fileKey: photoById.get(photoId)?.fileKey ?? null });
+    // 밀린 보정이 같은 지점을 가리켰으면 같은 줄이에요. 기준 사진이 같거나, 기준 사진이 든 지점이 같은 경우예요.
+    for (const { correctionId: earlierId, anchorPhotoId } of earlier) {
+      const isSameStop =
+        anchorPhotoId === anchor.photoId ||
+        (stop !== undefined && stopByPhotoId.get(anchorPhotoId) === stop);
+      if (isSameStop && !group.correctionIds.includes(earlierId))
+        group.correctionIds.push(earlierId);
+    }
   }
 
   return [...byCorrectionId.values()].toReversed();

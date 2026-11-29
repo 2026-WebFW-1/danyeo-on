@@ -29,8 +29,8 @@ describe('위치 없는 사진을 넣을 지점 풀기', () => {
 
     // then
     expect(result).toEqual([
-      { photoId: 'noGps1', correctionId: 'c1', anchor: seoulAnchor },
-      { photoId: 'noDate', correctionId: 'c1', anchor: seoulAnchor },
+      { photoId: 'noGps1', correctionId: 'c1', anchor: seoulAnchor, earlier: [] },
+      { photoId: 'noDate', correctionId: 'c1', anchor: seoulAnchor, earlier: [] },
     ]);
   });
 

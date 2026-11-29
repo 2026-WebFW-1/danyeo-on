@@ -9,6 +9,8 @@ const DEFAULT_OFFSET = '+09:00';
  * @property {string} correctionId 이 사진의 지점을 정한 place 보정. 되돌리기가 지워요
  * @property {{ photoId: string, at: number, lat: number, lng: number }} anchor 기준 사진.
  *   기준 사진을 07에서 빼도 지점을 찾게 시각(밀리초)과 좌표도 같이 들어요
+ * @property {{ correctionId: string, anchorPhotoId: string }[]} earlier 이 사진을 앞서 정했다가 마지막 보정에 밀린 place 보정.
+ *   같은 사진을 같은 지점에 두 번 넣어 보정이 겹친 계정에서, 되돌리기가 겹친 보정을 함께 지우게 알려 줘요
  */
 
 /**
@@ -27,6 +29,7 @@ const isLocated = (photo) =>
  * 의도:
  *  - 같은 사진을 여러 번 정했으면 마지막 보정이 이겨요. 그 보정이 효력을 잃었으면 앞선 보정으로 돌아가지 않고
  *    지정 없음이에요(findPinnedHome과 같은 규칙).
+ *  - 마지막 보정에 밀린 보정은 earlier에 남겨요. 앞선 보정으로 돌아가지는 않고, 같은 지점에 겹쳐 넣은 보정을 한 번에 되돌리는 데만 써요.
  *  - 기준 사진을 영구 삭제하면 서버가 그 연결만 지워서(cascade) 넣을 사진만 남아요. 넣을 사진은 위치가 없는 사진이라,
  *    마지막 사진에 위치가 없으면 기준 사진이 지워진 것으로 보고 그 보정의 사진을 모두 지정 없음으로 돌려요.
  *  - 기준 사진은 제외 전 전체 사진에서 찾아요. 07에서 뺀 사진이어도 지정이 남아요(split · home과 같은 방식).
@@ -56,7 +59,14 @@ export function collectPlacements(corrections, photoById) {
     for (const photoId of correction.photoIds) {
       const photo = photoById.get(photoId);
       if (!photo || isLocated(photo)) continue;
-      byPhotoId.set(photoId, anchor && { photoId, correctionId: correction.id, anchor });
+      const previous = byPhotoId.get(photoId);
+      const earlier = previous
+        ? [
+            ...previous.earlier,
+            { correctionId: previous.correctionId, anchorPhotoId: previous.anchor.photoId },
+          ]
+        : [];
+      byPhotoId.set(photoId, anchor && { photoId, correctionId: correction.id, anchor, earlier });
     }
   }
 

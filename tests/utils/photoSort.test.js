@@ -770,6 +770,28 @@ describe('위치 없는 사진을 지점에 넣기', () => {
       expect(group.photos).toHaveLength(3);
     });
 
+    test('같은 사진을 같은 지점에 두 번 넣어 보정이 겹쳐도 줄은 하나고, 지울 보정은 모두 들어요', () => {
+      // given: 같은 순간에 두 번 눌러 place 보정이 둘 저장됐어요(#300)
+      const corrections = [place('c_1', [...LOST, SYDNEY]), place('c_2', [...LOST, SYDNEY])];
+
+      // when
+      const groups = groupsOf(edge, corrections);
+
+      // then
+      expect(groups).toHaveLength(1);
+      expect(groups[0].photos.map((photo) => photo.id)).toEqual(LOST);
+      expect([...groups[0].correctionIds].sort()).toEqual(['c_1', 'c_2']);
+    });
+
+    test('다른 지점에 다시 넣었으면 밀린 보정은 지울 보정에 넣지 않아요', () => {
+      const corrections = [place('c_1', [...LOST, SYDNEY]), place('c_2', [...LOST, 'p_318e77'])];
+
+      const groups = groupsOf(edge, corrections);
+
+      expect(groups).toHaveLength(1);
+      expect(groups[0]).toMatchObject({ city: '뉴욕', correctionIds: ['c_2'] });
+    });
+
     test('journey가 없으면 빈 배열이에요', () => {
       expect(groupsOf(null, [place('c_p', [...LOST, SYDNEY])])).toEqual([]);
     });
