@@ -32,3 +32,7 @@ export const SORT_GROUP_PREVIEW_COUNT = 6;
 // 지점 좌표는 그 지점 사진들의 가운데라, 공항 안에서만 찍은 사진이면 이 거리 안에 들어와요.
 export const TRANSIT_MAX_STAY_HOURS = 6;
 export const TRANSIT_AIRPORT_KM = 3;
+
+// [되돌리기] 뒤에 다른 줄의 [되돌리기]를 잠가 두는 시간(ms)이에요. 되돌린 줄이 빠지면 아래 줄이 마우스 아래로 올라와서,
+// 곧바로 이어 누르면 다른 줄이 되돌려져요. 요청이 끝난 뒤에도 이만큼 더 기다려요.
+export const PLACED_UNDO_LOCK_MS = 500;
