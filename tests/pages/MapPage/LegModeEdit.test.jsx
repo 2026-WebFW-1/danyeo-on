@@ -165,7 +165,13 @@ describe('01 이동 수단 고치기 모드', () => {
   test('목록 줄에 포커스하면 지도에서 그 구간을 진하게 그려요', async () => {
     await openEditing();
 
-    await act(async () => getPanelModeButton(BANFF_ROUTE, '차').focus());
+    await act(async () => {
+      const button = getPanelModeButton(BANFF_ROUTE, '차');
+      button.focus();
+      // 창 포커스가 없으면 Chrome이 focus 이벤트를 미뤄요(CI에서 다른 파일과 같이 돌 때, #314).
+      // React onFocus는 focusin을 들어서 직접 보내요.
+      button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    });
 
     expect(container.querySelector(`[data-leg-highlight="${BANFF_LEG.id}"]`)).not.toBeNull();
   });
