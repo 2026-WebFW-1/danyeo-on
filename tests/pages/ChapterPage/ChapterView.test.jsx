@@ -7,12 +7,20 @@ import seojin from '@/data/fixtures/seojin.journey.json';
 import seojinSeed from '@/data/seed/seojin.json';
 import ChapterView from '@/pages/ChapterPage/ChapterView';
 import { savePost } from '@/services/postService';
+import { useAuthStore } from '@/stores/authStore';
+import { useCorrectionStore } from '@/stores/correctionStore';
 import { usePostStore } from '@/stores/postStore';
 import { selectChapterCollage } from '@/utils/chapterCollage';
 import { findChapterBySlug, getNextStop, selectChapters } from '@/utils/chapters';
 import { formatPostDate } from '@/utils/postForm';
 import { selectStopPhotoDetails, selectStopPhotos } from '@/utils/selectStopPhotos';
 import { selectPostsOfStop, selectStopDates } from '@/utils/tripStops';
+
+// vi.resetAllMocks가 지나가도 값이 남도록, 사진은 mock 함수가 아니라 이 객체로 줘요.
+const myPhotos = vi.hoisted(() => ({ photos: [] }));
+vi.mock('@/hooks/useMyPhotos', () => ({
+  useMyPhotos: () => ({ photos: myPhotos.photos, status: 'ready', error: null }),
+}));
 
 // 글을 고치는 화면의 편집기(PostEditor)가 스토어로 저장해요. 서버로는 보내지 않아요.
 vi.mock('@/services/postService', () => ({
@@ -61,6 +69,9 @@ const heroPhotoButton = () =>
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  // 글 편집기가 직접 넣은 사진을 가리려고 읽는 사진과 보정이에요. 기본은 넣은 사진이 없는 상태예요.
+  myPhotos.photos = seojinSeed.photos;
+  useCorrectionStore.setState({ corrections: [], status: 'ready' });
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -69,6 +80,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  useCorrectionStore.getState().reset();
 });
 
 describe('ChapterView 머리', () => {
@@ -221,6 +233,7 @@ describe('ChapterView 아래 줄', () => {
 
 describe('ChapterView 글 고치기', () => {
   const stopPhotos = selectStopPhotoDetails(stop, seojinSeed.photos);
+  const dates = selectStopDates(seojin, stop.id);
   const { hero, cards } = selectChapterCollage({ stop, posts, photos, notes: {}, seed: SEED });
   const shown = [hero.post, ...cards];
   // 07.12 글은 사진이 붙어 있고(IMG_0188), 06.30 글은 붙은 사진도 그날 찍은 사진도 없어요.
@@ -251,7 +264,7 @@ describe('ChapterView 글 고치기', () => {
       byDate: Object.fromEntries(list.map((post) => [post.date, post])),
     });
   const open = async (post, props) => {
-    await render({ posts: [post], stopPhotos, ...props });
+    await render({ posts: [post], stopPhotos, dates, ...props });
     await act(async () => editButtonOf(post).click());
   };
 
@@ -419,6 +432,151 @@ describe('ChapterView 글 고치기', () => {
 
       // then
       expect(editor().querySelector('figcaption').textContent).toMatch(/^IMG_EXTRA\.JPG/);
+    });
+
+    describe('직접 넣은 사진 (#299)', () => {
+      const anchor = stopPhotos.find((photo) => photo.takenAt && photo.lat !== null);
+      const placed = {
+        id: 'p_placed',
+        fileName: 'NODATE.JPG',
+        fileKey: null,
+        takenAt: null,
+        offset: null,
+        lat: null,
+        lng: null,
+      };
+      // 보정에 없는 날짜 없는 사진이에요. 넣은 적이 없어서 어디에도 나오면 안 돼요.
+      const stray = { ...placed, id: 'p_stray', fileName: 'STRAY.JPG' };
+      const placeCorrection = {
+        id: 'c_place',
+        type: 'place',
+        photoIds: ['p_placed', anchor.id],
+      };
+      const label = '사진 NODATE.JPG 넣기 (직접 넣은 사진)';
+      const names = () =>
+        [...editor().querySelectorAll('button[aria-pressed]')].map((button) =>
+          button.getAttribute('aria-label'),
+        );
+
+      const setUp = ({ corrections = [placeCorrection], status = 'ready' } = {}) => {
+        myPhotos.photos = [...seojinSeed.photos, placed, stray];
+        useCorrectionStore.setState({ corrections, status });
+      };
+
+      afterEach(() => {
+        useCorrectionStore.getState().reset();
+        useAuthStore.setState({ user: null });
+        localStorage.clear();
+      });
+
+      test("보정으로 넣은 사진은 그날 사진 뒤에 '직접' 표시로 나오고, 붙이면 저장돼요", async () => {
+        // given
+        vi.mocked(savePost).mockResolvedValue();
+        setUp();
+        await open(post0712, { stopPhotos: [...stopPhotos, placed, stray] });
+
+        // then: 그날 사진은 이미 골라져 있고, 직접 넣은 사진은 맨 뒤에 안 골라진 채로 있어요
+        expect(names().at(-1)).toBe(label);
+        expect(names().join()).not.toContain('STRAY');
+        expect(editor().querySelector(`[aria-label="${label}"]`).getAttribute('aria-pressed')).toBe(
+          'false',
+        );
+        expect(findButton('저장').disabled).toBe(true);
+
+        // when
+        await act(async () => editor().querySelector(`[aria-label="${label}"]`).click());
+        await act(async () => findButton('저장').click());
+
+        // then
+        expect(savePost).toHaveBeenCalledWith(
+          expect.objectContaining({ photoIds: [...post0712.photoIds, 'p_placed'] }),
+        );
+      });
+
+      test.each(['loading', 'error'])(
+        '임시본에만 붙은 넣은 사진은 보정이 %s일 때 [불러오기]해도 골라진 채고, 저장하면 글에 들어가요',
+        async (status) => {
+          // given: 저장된 글에는 넣은 사진이 없고, 임시본에는 넣은 사진과 지점에 없는 사진이 붙어 있어요
+          vi.mocked(savePost).mockResolvedValue();
+          useAuthStore.setState({ user: { id: 'u1' } });
+          localStorage.setItem(
+            `post-draft:u1:${post0712.date}`,
+            JSON.stringify({
+              title: '임시 제목',
+              body: post0712.body,
+              tags: post0712.tags,
+              photoIds: [...post0712.photoIds, 'p_placed', 'p_gone'],
+              savedAt: '2999-01-01T00:00:00Z',
+            }),
+          );
+          setUp({ status });
+          await open(post0712, { stopPhotos: [...stopPhotos, placed, stray] });
+
+          // when
+          await act(async () => findButton('불러오기').click());
+
+          // then
+          const pressed = () =>
+            [...editor().querySelectorAll('button[aria-pressed="true"]')].map((button) =>
+              button.getAttribute('aria-label'),
+            );
+          expect(pressed().at(-1)).toBe('사진 NODATE.JPG 빼기 (직접 넣은 사진)');
+          expect(pressed()).toHaveLength(post0712.photoIds.length + 1);
+
+          // when: 보정이 도착해도 그대로예요
+          await act(async () =>
+            useCorrectionStore.setState({ corrections: [placeCorrection], status: 'ready' }),
+          );
+
+          // then
+          expect(pressed().at(-1)).toBe('사진 NODATE.JPG 빼기 (직접 넣은 사진)');
+          expect(pressed()).toHaveLength(post0712.photoIds.length + 1);
+
+          // when
+          await act(async () => findButton('저장').click());
+
+          // then: 지점에 없는 p_gone은 오류 없이 빠져요
+          expect(savePost).toHaveBeenCalledWith(
+            expect.objectContaining({ photoIds: [...post0712.photoIds, 'p_placed'] }),
+          );
+        },
+      );
+
+      test('보정을 아직 못 받았거나 실패했으면 직접 넣은 사진 없이 편집기가 열려요', async () => {
+        for (const status of ['loading', 'error']) {
+          setUp({ status });
+          await open(post0712, { stopPhotos: [...stopPhotos, placed, stray] });
+
+          expect(names().join()).not.toContain('NODATE');
+          expect(editor().querySelector('input[name="title"]')).not.toBeNull();
+
+          await act(async () => root.render(null));
+        }
+      });
+
+      test('글에 붙은 넣은 사진은 보정을 받는 중이거나 실패해도 골라진 채예요', async () => {
+        // given: 글에 붙은 사진이 넣은 사진 한 장뿐이에요
+        const attached = { ...post0712, photoIds: ['p_placed'] };
+        fillStore([attached]);
+
+        for (const status of ['loading', 'error', 'ready']) {
+          // when
+          setUp({ status });
+          await open(attached, { stopPhotos: [...stopPhotos, placed, stray] });
+
+          // then
+          const pressed = [...editor().querySelectorAll('button[aria-pressed="true"]')].map(
+            (button) => button.getAttribute('aria-label'),
+          );
+          expect(pressed).toEqual(['사진 NODATE.JPG 빼기 (직접 넣은 사진)']);
+          expect(editor().querySelector('figcaption').textContent).toBe(
+            `NODATE.JPG · ${stop.city}`,
+          );
+          expect(findButton('저장').disabled).toBe(true);
+
+          await act(async () => root.render(null));
+        }
+      });
     });
 
     test('그날 찍은 사진이 없으면 사진 고르기 칸이 없어요', async () => {

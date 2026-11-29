@@ -46,7 +46,7 @@ const LABEL_CLASS = 'flex flex-col gap-1 text-xs font-medium text-dim';
  * 호출: 02 챕터의 글 고치는 화면(PostEditView, C). 글 카드를 누르거나 [+ 글 쓰기]로 날짜를 고르면 열립니다(#203).
  *   03 도시 블록(CityBlock, C)에서도 [+ 글 쓰기]로 날짜를 고르면 그 글 칸 안에 열립니다(#216).
  *   편집기 하나에 날짜 하나로 씁니다.
- * <PostEditor date="2025-07-12" dayNumber={15} dayPhotos={dayPhotos} onClose={() => setIsEditing(false)} />
+ * <PostEditor date="2025-07-12" dayNumber={15} dayPhotos={dayPhotos} extraPhotos={extraPhotos} onClose={() => setIsEditing(false)} />
  *
  * 의도: 입력은 고치기 시작할 때만 draft로 들고, 그 전에는 스토어의 글을 그대로 보여 줍니다.
  * 그래서 글을 다 불러온 뒤 입력 칸으로 옮겨 담는 useEffect가 필요 없고, 취소는 draft를 비우면 끝납니다.
@@ -70,9 +70,10 @@ const LABEL_CLASS = 'flex flex-col gap-1 text-xs font-medium text-dim';
  *    0.5초가 지나기 전에 편집기가 사라지면 그때 바로 씁니다. 계정이 바뀌면 입력을 비우고 새 계정의 임시본을 읽습니다.
  *  - 저장 중에는 입력을 막습니다. 저장이 끝나면 입력을 비우니, 그 사이에 고친 내용이 사라지지 않게요.
  *  - "저장 안 한 글이 있어요"가 떠 있는 동안에는 임시본을 쓰지 않습니다. 고르기 전에 맡겨 둔 글을 덮지 않게요.
- *  - 사진은 dayPhotos(그날 사진)에서만 고릅니다. 처음에는 글의 photoIds 중 그날 사진인 것을, 없으면 그날 사진 전부를
- *    골라 두고(utils/postPhotos), 그 상태를 저장된 값으로 칩니다. 그날 사진이 아닌 ID는 저장할 때 빠져요.
- *    dayPhotos가 비면 사진 칸을 숨기고 photoIds를 글 그대로 둡니다. 사진 목록이 없다고 붙은 사진을 지우지 않게요.
+ *  - 사진은 dayPhotos(그날 사진)와 extraPhotos(직접 넣은 사진, #299)에서만 고릅니다. 처음에는 글의 photoIds 중 이 둘에 있는 것을,
+ *    없으면 그날 사진 전부를 골라 두고(utils/postPhotos), 그 상태를 저장된 값으로 칩니다. 직접 넣은 사진은 새 글에서 미리 골라 두지 않아요.
+ *    이 둘에 없는 ID는 저장할 때 빠져요. 둘 다 비면 사진 칸을 숨기고 photoIds를 글 그대로 둡니다. 사진 목록이 없다고 붙은 사진을 지우지 않게요.
+ *    직접 넣은 사진은 찍은 날짜가 없거나 글 쓸 날짜 밖이라서, 그날 사진만으로는 글에 붙일 길이 없어요(selectAttachablePhotos).
  *    고르는 중인 사진은 onPhotoIdsChange로 알려요. 02가 왼쪽 큰 사진을 저장 전에도 바꿔 보여 줘요.
  *  - 앱 안 이동은 막지 않습니다. useBlocker는 createBrowserRouter에서만 동작해서, 대신 임시본으로 글을 지킵니다.
  *    탭 닫기·새로고침은 고친 게 있을 때만 beforeunload로, [취소]는 확인 창(ConfirmDialog)으로 묻습니다(#282).
@@ -84,6 +85,7 @@ export default function PostEditor({
   date,
   dayNumber,
   dayPhotos = NO_PHOTOS,
+  extraPhotos = NO_PHOTOS,
   onPhotoIdsChange,
   onClose,
 }) {
@@ -132,10 +134,11 @@ export default function PostEditor({
   }, [isJustSaved, onClose]);
 
   const dayPhotoIds = dayPhotos.map((photo) => photo.id);
-  const hasDayPhotos = dayPhotoIds.length > 0;
-  // 그날 사진이 있으면 처음 골라 둔 사진을 저장된 값으로 쳐요. 열자마자 저장이 켜지지 않게요.
-  const saved = hasDayPhotos
-    ? { ...(post ?? EMPTY_POST), photoIds: initialSelection(post, dayPhotoIds) }
+  const extraPhotoIds = extraPhotos.map((photo) => photo.id);
+  const hasPhotos = dayPhotoIds.length > 0 || extraPhotoIds.length > 0;
+  // 붙일 사진이 있으면 처음 골라 둔 사진을 저장된 값으로 쳐요. 열자마자 저장이 켜지지 않게요.
+  const saved = hasPhotos
+    ? { ...(post ?? EMPTY_POST), photoIds: initialSelection(post, dayPhotoIds, extraPhotoIds) }
     : (post ?? EMPTY_POST);
   const form = draft ?? saved;
   const current = { ...form, tags: normalizeTags([...form.tags, tagText]) };
@@ -209,7 +212,7 @@ export default function PostEditor({
       title,
       body,
       tags,
-      photoIds: hasDayPhotos ? initialSelection(storedDraft, dayPhotoIds) : photoIds,
+      photoIds: hasPhotos ? initialSelection(storedDraft, dayPhotoIds, extraPhotoIds) : photoIds,
     });
     setStoredDraft(null);
   };
@@ -368,11 +371,12 @@ export default function PostEditor({
         />
       </div>
 
-      {hasDayPhotos && (
+      {hasPhotos && (
         <div className={LABEL_CLASS}>
           사진
           <PostPhotoPicker
-            photos={dayPhotos}
+            photos={[...dayPhotos, ...extraPhotos]}
+            extraIds={extraPhotoIds}
             selectedIds={form.photoIds}
             isDisabled={!isReady || isBusy}
             onChange={(photoIds) => setDraft({ ...form, photoIds })}

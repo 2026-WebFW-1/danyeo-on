@@ -9,6 +9,7 @@ import { useJourney } from '@/hooks/useJourney';
 import { useMyPhotos } from '@/hooks/useMyPhotos';
 import PlacesPage from '@/pages/PlacesPage/PlacesPage';
 import { getPosts, removePost, savePost } from '@/services/postService';
+import { useCorrectionStore } from '@/stores/correctionStore';
 import { usePostStore } from '@/stores/postStore';
 import { formatPostDate } from '@/utils/postForm';
 
@@ -93,9 +94,90 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   usePostStore.getState().reset();
+  useCorrectionStore.getState().reset();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.resetAllMocks();
+});
+
+describe('PlacesPage 직접 넣은 사진 (#299)', () => {
+  const PLACED = 'p_placed_nodate';
+  const NO_DATE = { fileKey: null, takenAt: null, offset: null, lat: null, lng: null };
+  const placedLabel = '사진 NODATE.JPG 넣기 (직접 넣은 사진)';
+  const photoLabels = (block) =>
+    [...editorOf(block).querySelectorAll('button[aria-pressed]')].map((button) =>
+      button.getAttribute('aria-label'),
+    );
+
+  beforeEach(() => {
+    // 밴프(08.25~26)에 찍은 날짜가 없는 사진 한 장이 들어와 있어요
+    const journey = {
+      ...seojin,
+      stops: seojin.stops.map((stop) =>
+        stop.city === '밴프' ? { ...stop, photoIds: [...stop.photoIds, PLACED, 'p_stray'] } : stop,
+      ),
+    };
+    vi.mocked(useJourney).mockReturnValue({ journey, status: 'ready', error: null });
+    // 밴프의 위치 있는 사진 한 장을 기준으로 PLACED만 place 보정으로 넣었어요. p_stray는 넣은 적이 없는 사진이에요.
+    const banff = journey.stops.find((stop) => stop.city === '밴프');
+    const anchor = seojinSeed.photos.find(
+      (photo) => banff.photoIds.includes(photo.id) && photo.takenAt && photo.lat !== null,
+    );
+    useCorrectionStore.setState({
+      corrections: [{ id: 'c_place', type: 'place', photoIds: [PLACED, anchor.id] }],
+      status: 'ready',
+    });
+    vi.mocked(useMyPhotos).mockReturnValue({
+      photos: [
+        ...seojinSeed.photos,
+        { ...NO_DATE, id: PLACED, fileName: 'NODATE.JPG' },
+        { ...NO_DATE, id: 'p_stray', fileName: 'STRAY.JPG' },
+      ],
+      status: 'ready',
+      error: null,
+    });
+  });
+
+  test("지점의 모든 날짜에서 그날 사진 뒤에 '직접 넣은 사진'으로 나와요", async () => {
+    await render(BANFF_TRIP);
+    const banff = blockOf('밴프');
+
+    for (const date of ['2025-08-25', '2025-08-26']) {
+      await pick(banff, date);
+
+      expect(photoLabels(banff).at(-1)).toBe(placedLabel);
+      expect(photoLabels(banff).filter((label) => label.includes('직접 넣은 사진'))).toHaveLength(
+        1,
+      );
+    }
+  });
+
+  test('보정에 없는 날짜 없는 사진은 나오지 않고, 보정을 받기 전에는 직접 넣은 사진이 없어요', async () => {
+    await render(BANFF_TRIP);
+    const banff = blockOf('밴프');
+    await pick(banff, '2025-08-25');
+
+    expect(photoLabels(banff).join()).not.toContain('STRAY');
+
+    useCorrectionStore.setState({ corrections: [], status: 'loading' });
+    await pick(banff, '2025-08-26');
+
+    expect(photoLabels(banff).join()).not.toContain('NODATE');
+  });
+
+  test('붙여서 저장하면 photoIds에 그 사진이 들어가요', async () => {
+    vi.mocked(savePost).mockResolvedValue();
+    await render(BANFF_TRIP);
+    const banff = blockOf('밴프');
+    await pick(banff, '2025-08-25');
+
+    await click(editorOf(banff).querySelector(`[aria-label="${placedLabel}"]`));
+    await click(buttonOf(editorOf(banff), /^저장$/));
+
+    expect(savePost).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2025-08-25', photoIds: expect.arrayContaining([PLACED]) }),
+    );
+  });
 });
 
 describe('PlacesPage [+ 글 쓰기] (#216)', () => {

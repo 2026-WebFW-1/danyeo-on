@@ -23,6 +23,31 @@ export function selectPhotosOfDate(photos, date) {
 }
 
 /**
+ * 글에 붙일 수 있는 사진을 "그날 사진"과 "직접 넣은 사진"으로 나눠요(#299).
+ * 그날 사진은 selectPhotosOfDate의 결과이고, 직접 넣은 사진은 사용자가 지점에 넣은(place 보정, placedIds) 사진 중
+ * 어느 글 날짜에도 속하지 않는 사진이에요. 촬영 시각이 없거나, 찍은 날이 글 쓸 날짜(dates) 밖인 사진이에요.
+ * 그런 사진은 그날 사진으로는 어느 글에도 붙일 수 없어서, 지점의 모든 날짜에서 그날 사진 뒤에 따로 보여 줘요.
+ * 글 쓸 날짜 안에서 찍은 사진은 넣은 사진이어도 그 날짜에만 나와서 겹치지 않아요.
+ * 넣지 않은 사진은 날짜가 밖이어도 내놓지 않아요(예: 앞 지점과 겹치는 날에 찍은 사진). 그 사진에 "직접 넣은" 표시가 붙으면 거짓이라서요.
+ *
+ * @param {import('@/types').Photo[]} photos 지점의 사진(지점의 순서)
+ * @param {string} date 현지 날짜 YYYY-MM-DD
+ * @param {string[]} dates 이 지점에서 글을 쓸 수 있는 날(selectStopDates의 결과)
+ * @param {Set<string>} [placedIds] 사용자가 지점에 넣은 사진 ID(usePlacedPhotoIds). 없으면 직접 넣은 사진도 없어요
+ * @returns {{ dayPhotos: import('@/types').Photo[], extraPhotos: import('@/types').Photo[] }}
+ */
+export function selectAttachablePhotos(photos, date, dates, placedIds = new Set()) {
+  const homeDates = new Set([...dates, date]);
+  return {
+    dayPhotos: selectPhotosOfDate(photos, date),
+    extraPhotos: photos.filter(
+      (photo) =>
+        placedIds.has(photo.id) && (!photo.takenAt || !homeDates.has(toLocalDate(photo.takenAt))),
+    ),
+  };
+}
+
+/**
  * 지점의 첫날을 Day 1로 센 날짜 번호예요. 지점이 시작하기 전 날짜면 null이에요.
  * 지점의 from은 현지 시간대가 붙은 시각이라, 날짜 부분을 잘라서 현지 날짜끼리 세요.
  *
