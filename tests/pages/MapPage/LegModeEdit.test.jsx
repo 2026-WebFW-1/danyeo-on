@@ -175,6 +175,14 @@ describe('01 이동 수단 고치기 모드', () => {
         ),
       );
     }
+    // 두 번째 가설: 앞 테스트가 남긴 마우스 커서 아래로 목록이 그려져 다른 줄에 pointerenter가 와요.
+    for (const type of ['pointerover', 'pointerout']) {
+      getPanel().addEventListener(type, (event) =>
+        events.push(
+          `${type}:${event.target.closest('li')?.textContent.slice(0, 12) ?? '-'}@${Math.round(performance.now())}`,
+        ),
+      );
+    }
     await act(async () => {
       button.focus();
       // 창 포커스가 없으면 Chrome이 focus 이벤트를 미뤄요(CI에서 다른 파일과 같이 돌 때, #314).
@@ -190,6 +198,9 @@ describe('01 이동 수단 고치기 모드', () => {
         isActive: document.activeElement === button,
         rowHighlighted: button.closest('li')?.className.includes('bg-paper'),
         doneCount: container.querySelectorAll('path.stroke-accent\\/80').length,
+        highlightedRow: getPanel().querySelector('li.bg-paper')?.textContent.slice(0, 20) ?? null,
+        mapHighlight: container.querySelector('[data-leg-highlight]')?.dataset.legHighlight ?? null,
+        hoveredRow: getPanel().querySelector('li:hover')?.textContent.slice(0, 20) ?? null,
       });
     }
     expect(highlight).not.toBeNull();
