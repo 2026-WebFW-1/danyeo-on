@@ -6,6 +6,7 @@ import { legMode } from '@/utils/legMode';
 // 위치 없는 사진을 지점에 배정하는 규칙(#170)은 seed에 해당 사진이 없어서 결과에 영향을 주지 않아요.
 // 나누는 시각(split, #191)도 참고 구현에 없고, 넘기지 않으면 결과가 같아요.
 // 잇는 구간(merge, #198)도 참고 구현에 없고, 넘기지 않으면 결과가 같아요.
+// 직접 넣은 사진(place, #291)도 참고 구현에 없고, 넘기지 않으면 결과가 같아요.
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
@@ -33,7 +34,7 @@ const COORD_SCALE = 1e5;
  * @typedef {object} StopEntry
  * @property {import('@/types').GroupStop} stop
  * @property {RawStop} raw
- * @property {import('@/types').Photo[]} filled 이 지점에 배정된 위치 없는 사진
+ * @property {import('@/types').Photo[]} filled 이 지점에 자동으로 배정된 위치 없는 사진. 직접 넣은 사진은 기간을 바꾸지 않아서 여기 없어요
  */
 
 /**
@@ -197,6 +198,96 @@ function groupUnlocatedPhotosByStop(stops, located, photos) {
 }
 
 /**
+ * 사용자가 지점을 정한 위치 없는 사진을 그 지점에 넣어요. 지점은 기준 사진이 든 지점이에요.
+ * 한 지점이 나누는 시각으로 갈라졌으면 기준 사진이 든 쪽으로 가요.
+ * 기준 사진이 받은 사진에 없으면(07에서 뺀 사진) 그 사진이 들어갔을 지점을 시각과 좌표로 찾아요.
+ *
+ * @param {RawStop[]} stops
+ * @param {number[]} splitAts 나누는 시각(밀리초)
+ * @param {import('@/types').Photo[]} photos 받은 사진 전부
+ * @param {import('@/utils/journey/placements').Placement[]} placements
+ * @returns {Map<RawStop, import('@/types').Photo[]>} placements 순서 그대로
+ */
+function groupPlacedPhotosByStop(stops, splitAts, photos, placements) {
+  const placedByStop = new Map();
+  if (placements.length === 0) return placedByStop;
+
+  const photoById = new Map(photos.map((photo) => [photo.id, photo]));
+  const stopByPhotoId = new Map(
+    stops.flatMap((stop) => stop.photos.map((photo) => [photo.id, stop])),
+  );
+  for (const { photoId, anchor } of placements) {
+    const photo = photoById.get(photoId);
+    if (!photo || isLocated(photo)) continue;
+
+    const stop = stopByPhotoId.get(anchor.photoId) ?? findStopNear(stops, splitAts, anchor);
+    if (!stop) continue;
+    if (!placedByStop.has(stop)) placedByStop.set(stop, []);
+    placedByStop.get(stop).push(photo);
+  }
+  return placedByStop;
+}
+
+/**
+ * 지점에 없는 사진이 들어갔을 지점을 찾아요. 60km 안이고 21일 안에 이어지는 지점 중 시각이 가장 가까운 지점이에요.
+ * 그 사진과 지점 사이에 나누는 시각이 있으면 다른 여행이라 그 지점은 빼요.
+ *
+ * @param {RawStop[]} stops
+ * @param {number[]} splitAts 나누는 시각(밀리초)
+ * @param {{ at: number, lat: number, lng: number }} point
+ * @returns {RawStop | null}
+ */
+function findStopNear(stops, splitAts, point) {
+  let nearest = null;
+  let nearestGap = STOP_BREAK_MS;
+  for (const stop of stops) {
+    if (calcDistanceKm(stop, point) > SAME_PLACE_KM) continue;
+
+    const isBefore = point.at < stop.firstAt;
+    const isAfter = point.at > stop.lastAt;
+    const gap = Math.max(stop.firstAt - point.at, point.at - stop.lastAt, 0);
+    const isCut =
+      (isBefore && findSplitsBetween(splitAts, point.at, stop.firstAt).length > 0) ||
+      (isAfter && findSplitsBetween(splitAts, stop.lastAt, point.at).length > 0);
+    if (gap < nearestGap && !isCut) {
+      nearest = stop;
+      nearestGap = gap;
+    }
+  }
+  return nearest;
+}
+
+/**
+ * 지점의 사진 순서를 정해요. 위치 있는 사진과 자동으로 넣은 사진은 시각 순서예요.
+ * 직접 넣은 사진은 지점의 기간 · 구간 시각을 바꾸지 않게, 지점의 첫 사진과 마지막 사진 사이에만 놓아요.
+ * 찍은 시각이 그 사이면 시각 순서 자리에, 그 밖이거나 시각이 없으면 마지막 사진 바로 앞에 놓아요.
+ * 지점에 사진이 한 장뿐이면 사이가 없어서 그 사진 뒤에 놓아요. 그때는 buildJourney가 직접 넣은 사진을 빼고 기간을 정해요.
+ *
+ * @param {import('@/types').Photo[]} timeline 위치 있는 사진과 자동으로 넣은 사진. 한 장 이상
+ * @param {import('@/types').Photo[]} placedPhotos 직접 넣은 사진
+ * @returns {import('@/types').Photo[]}
+ */
+function orderStopPhotos(timeline, placedPhotos) {
+  const sorted = timeline.toSorted(byTakenMs);
+  if (placedPhotos.length === 0) return sorted;
+
+  const firstAt = toTakenMs(sorted[0]);
+  const lastAt = toTakenMs(sorted.at(-1));
+  // 마지막 사진과 같은 시각이면 정렬에서 그 뒤로 가서, 끝은 넣지 않아요.
+  const isBetween = (photo) =>
+    hasTime(photo) && firstAt <= toTakenMs(photo) && toTakenMs(photo) < lastAt;
+  const between = placedPhotos.filter(isBetween);
+  const outside = placedPhotos.filter((photo) => !isBetween(photo));
+  const timed = outside.filter(hasTime).toSorted(byTakenMs);
+  const untimed = outside.filter((photo) => !hasTime(photo));
+
+  // toSorted는 같은 시각이면 받은 순서를 지켜서, 첫 사진과 같은 시각에 찍은 직접 넣은 사진은 첫 사진 뒤예요.
+  const merged = [...sorted, ...between].toSorted(byTakenMs);
+  if (merged.length === 1) return [...merged, ...timed, ...untimed];
+  return [...merged.slice(0, -1), ...timed, ...untimed, merged.at(-1)];
+}
+
+/**
  * @param {number[]} sorted 오름차순
  * @param {(value: number) => boolean} test 앞쪽은 false, 뒤쪽은 true가 되는 조건
  * @returns {number} test를 처음 만족하는 위치. 없으면 sorted.length
@@ -255,15 +346,18 @@ function groupIntoRegions(stops) {
  * @param {RawStop} raw
  * @param {{ lat: number, lng: number } | null} home
  * @param {import('@/types').Photo[]} filledPhotos 이 지점에 배정된 위치 없는 사진
+ * @param {import('@/types').Photo[]} placedPhotos 사용자가 이 지점에 직접 넣은 위치 없는 사진. 사진 목록에만 들어가고 기간은 바꾸지 않아요
  * @returns {import('@/types').GroupStop}
  */
-function toGroupStop(raw, home, filledPhotos) {
+function toGroupStop(raw, home, filledPhotos, placedPhotos) {
   const first = raw.photos[0];
   // 나누는 시각 뒤의 위치 없는 사진은 지점의 첫 위치 있는 사진보다 앞일 수 있어서, 넣은 사진까지 세요.
   const days = countDays([...raw.photos, ...filledPhotos].map((photo) => photo.takenAt));
   const isHome = home !== null && calcDistanceKm(home, raw) <= SAME_PLACE_KM;
   // 지점 ID는 위치가 있는 첫 사진에서 가져와요. 위치 없는 사진이 더 일찍 찍혔다면 목록에서는 그 사진이 먼저예요.
-  const photoIds = [...raw.photos, ...filledPhotos].toSorted(byTakenMs).map((photo) => photo.id);
+  const photoIds = orderStopPhotos([...raw.photos, ...filledPhotos], placedPhotos).map(
+    (photo) => photo.id,
+  );
 
   return {
     id: first.id,
@@ -374,9 +468,11 @@ function toLeg(from, to) {
  * @param {MergeSpan[]} [mergeSpans] 이을 시각 구간. 이 구간에 걸친 여행 경계는 집을 거치거나 14일 넘게 비어도 끊지 않아요.
  *   기준 사진 ID가 있으면 두 사진 모두 집 밖 지점에 남아 있을 때만 이어요.
  * @param {{ photoId: string, lat: number, lng: number } | null} [pinnedHome] 사용자가 집으로 지정한 사진. 사진을 빼도 집이 남게 좌표도 같이 받고, 사진이 받은 사진에 있으면 그 사진이 든 지점을 집으로 해요
+ * @param {import('@/utils/journey/placements').Placement[]} [placements] 사용자가 지점을 정한 위치 없는 사진(collectPlacements).
+ *   기준 사진이 든 지점의 사진 목록에 넣어요. 지점의 중심 · 기간과 여행을 묶는 규칙은 바뀌지 않아요
  * @returns {import('@/types').GroupResult}
  */
-export function group(photos, splitAts = [], mergeSpans = [], pinnedHome = null) {
+export function group(photos, splitAts = [], mergeSpans = [], pinnedHome = null, placements = []) {
   const located = /** @type {import('@/types').LocatedPhoto[]} */ (photos.filter(isLocated)).sort(
     byTakenMs,
   );
@@ -384,13 +480,20 @@ export function group(photos, splitAts = [], mergeSpans = [], pinnedHome = null)
   // 나누면 지점 중심이 옮겨 집이 바뀔 수 있어서, 집은 나누기 전 지점으로 정해요.
   const home = findHome(splitAts.length > 0 ? buildStops(located, []) : rawStops, pinnedHome);
 
-  const timedOnly = photos.filter((photo) => hasTime(photo) && !isLocated(photo));
+  // 직접 넣은 사진은 사용자가 정한 지점이 먼저라, 자동으로 넣을 사진에서 빼요.
+  const placedByStop = groupPlacedPhotosByStop(rawStops, splitAts, photos, placements);
+  const placed = new Set([...placedByStop.values()].flat());
+
+  const timedOnly = photos.filter(
+    (photo) => hasTime(photo) && !isLocated(photo) && !placed.has(photo),
+  );
   const filledByStop = groupUnlocatedPhotosByStop(rawStops, located, timedOnly);
   const filled = new Set([...filledByStop.values()].flat());
 
   const entries = rawStops.map((raw) => {
     const filledPhotos = filledByStop.get(raw) ?? [];
-    return { raw, filled: filledPhotos, stop: toGroupStop(raw, home, filledPhotos) };
+    const placedPhotos = placedByStop.get(raw) ?? [];
+    return { raw, filled: filledPhotos, stop: toGroupStop(raw, home, filledPhotos, placedPhotos) };
   });
 
   return {
@@ -398,7 +501,7 @@ export function group(photos, splitAts = [], mergeSpans = [], pinnedHome = null)
     stops: entries.map((entry) => entry.stop),
     trips: buildTrips(entries, splitAts, mergeSpans),
     unlocated: photos
-      .filter((photo) => !isLocated(photo) && !filled.has(photo))
+      .filter((photo) => !isLocated(photo) && !filled.has(photo) && !placed.has(photo))
       .map((photo) => photo.id),
   };
 }

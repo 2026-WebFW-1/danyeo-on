@@ -537,6 +537,15 @@ describe('cascadeDeletedPhoto', () => {
     expect(cascadeDeletedPhoto(corrections, 'p_b')).toEqual(corrections);
   });
 
+  test('지운 사진이 든 place 보정은 photoIds에서 그 사진만 빠져요', () => {
+    // given: 마지막(p_a)이 기준 사진이에요. 기준 사진을 지우면 넣은 사진만 남아 지정이 풀려요(collectPlacements)
+    const corrections = [{ id: 'c_p', type: 'place', photoIds: ['p_x', 'p_y', 'p_a'] }];
+
+    // when, then
+    expect(cascadeDeletedPhoto(corrections, 'p_a')[0].photoIds).toEqual(['p_x', 'p_y']);
+    expect(cascadeDeletedPhoto(corrections, 'p_x')[0].photoIds).toEqual(['p_y', 'p_a']);
+  });
+
   test('받은 보정은 바꾸지 않아요', () => {
     const corrections = Object.freeze([
       Object.freeze({ id: 'c_h', type: 'home', photoIds: Object.freeze(['p_a']) }),

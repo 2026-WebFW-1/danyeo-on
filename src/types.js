@@ -251,7 +251,7 @@
  * @typedef {object} Correction
  * @property {string} id
  * @property {string} ownerId
- * @property {'rename' | 'exclude' | 'transit' | 'mode' | 'split' | 'merge' | 'home'} type
+ * @property {'rename' | 'exclude' | 'transit' | 'mode' | 'split' | 'merge' | 'home' | 'place'} type
  * @property {string} createdAt
  * @property {string | null} [anchorPhotoId] rename: 이 사진이 든 여행의 이름을 바꿔요
  * @property {string} [name] rename: 새 이름
@@ -260,12 +260,14 @@
  * @property {'flight' | 'train' | 'car'} [mode] mode: 고친 이동 수단
  * @property {string | null} [beforePhotoId] split: 이 사진 앞에서 여행을 나눠요
  * @property {string[]} [photoIds] transit: 경유 지점의 사진들 · merge: 합칠 두 여행의 사진 [a, b] · home: 집으로 지정한 사진 한 장
+ *   · place: 지점에 넣을 위치 없는 사진들과, 맨 끝에 그 지점의 사진(기준 사진) 한 장
  */
 
 /**
  * 새로 저장할 보정이에요(useCorrectionStore의 add). type과 그 type의 칸만 넘겨요.
  * id는 스토어가 만들고, ownerId · createdAt은 서버가 정해요.
  * 예: { type: 'rename', anchorPhotoId: 'p_c60246', name: '졸업 여행' } · { type: 'exclude', photoId: 'p_c2a066' } · { type: 'home', photoIds: ['p_c2a066'] }
+ * · { type: 'place', photoIds: ['p_noGps1', 'p_noGps2', 'p_c2a066'] }
  *
  * @typedef {Omit<Correction, 'id' | 'ownerId' | 'createdAt'>} CorrectionInput
  */
@@ -367,7 +369,8 @@
  * @property {string} from 첫 사진 시각. 예: '2024-09-01T19:00:59'
  * @property {string} to 마지막 사진 시각
  * @property {number} days 첫날과 마지막 날을 모두 센 날 수
- * @property {string[]} photoIds 시각 순서
+ * @property {string[]} photoIds 시각 순서. 사용자가 직접 넣은 위치 없는 사진(place 보정)은 첫 사진과 마지막 사진 사이에 있고,
+ *   지점에 사진이 한 장뿐일 때만 그 뒤에 있어요(group의 orderStopPhotos)
  * @property {boolean} isHome 집에서 60km 안이면 true
  * @property {boolean} chapter 집이 아니고 14일 이상 머물렀으면 true
  */

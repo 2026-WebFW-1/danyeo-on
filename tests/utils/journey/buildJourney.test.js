@@ -13,7 +13,7 @@ import seojinSeed from '@/data/seed/seojin.json';
 import { calcDistanceKm } from '@/utils/distance';
 import { calcTravelHours, canEditLegMode } from '@/utils/legMode';
 import { buildJourney } from '@/utils/journey/buildJourney';
-import { buildAnchorMoves, selectSortTrips } from '@/utils/photoSort';
+import { buildAnchorMoves, cascadeDeletedPhoto, selectSortTrips } from '@/utils/photoSort';
 import { selectPassportCalendar } from '@/utils/passportCalendar';
 import { selectPassportStats } from '@/utils/passportStats';
 import { selectPassportStamps } from '@/utils/passportStamps';
@@ -1427,5 +1427,172 @@ describe('buildJourney 이동 수단 추정(#247)', () => {
     const between = journey.legs.find((leg) => leg.kind === 'between');
     expect(between.km).toBe(583);
     expect(between.mode).toBe(mode);
+  });
+});
+
+describe('buildJourney 위치 없는 사진을 지점에 직접 넣기', () => {
+  const SEOUL = { lat: 37.5, lng: 127 };
+  const BUSAN = { lat: 35.1, lng: 129 };
+  const JEJU = { lat: 33.5, lng: 126.5 };
+  const photo = (id, takenAt, place) => ({
+    id,
+    takenAt,
+    offset: '+09:00',
+    fileKey: `public:/${id}.webp`,
+    ...place,
+  });
+  const noGps = (id, takenAt) => photo(id, takenAt, { lat: null, lng: null });
+  const noDate = (id) => ({ ...photo(id, null, { lat: null, lng: null }), offset: null });
+  const place = (id, photoIds) => ({ id, type: 'place', photoIds });
+  const exclude = (id, photoId) => ({ id, type: 'exclude', photoId });
+  const findPlace = (lat) => {
+    if (lat > 37) return { city: '서울', country: '한국', cc: 'KR' };
+    if (lat > 34) return { city: '부산', country: '한국', cc: 'KR' };
+    return { city: '제주', country: '한국', cc: 'KR' };
+  };
+
+  // 집(서울) → 부산(1/10 · 1/12) → 제주(1/13 한 장) → 집
+  const photos = [
+    photo('h1', '2025-12-01T10:00:00', SEOUL),
+    photo('h2', '2025-12-02T10:00:00', SEOUL),
+    photo('h3', '2025-12-03T10:00:00', SEOUL),
+    photo('b1', '2026-01-10T18:00:00', BUSAN),
+    photo('b2', '2026-01-12T11:00:00', BUSAN),
+    photo('j1', '2026-01-13T15:00:00', JEJU),
+    photo('h4', '2026-01-14T20:00:00', SEOUL),
+    noGps('lost', '2026-01-11T13:00:00'),
+    noGps('old', '2024-05-05T09:00:00'),
+    noDate('shot'),
+  ];
+  const stopOf = (journey, id) => journey.stops.find((stop) => stop.id === id);
+  /** 넣은 사진 때문에 달라져도 되는 칸(사진 목록 · 장수)만 빼고 비교해요. */
+  const withoutPhotos = (journey) => ({
+    ...journey,
+    stops: journey.stops.map((stop) => {
+      const { photoIds: _photoIds, photoCount: _photoCount, ...rest } = stop;
+      return rest;
+    }),
+    unlocated: [],
+  });
+
+  test('넣은 사진은 지점의 사진 목록에 들어가고 위치 확인 필요에서 빠져요', async () => {
+    // given
+    const corrections = [place('c1', ['lost', 'old', 'shot', 'b1'])];
+
+    // when
+    const journey = await buildJourney(photos, corrections, findPlace);
+
+    // then
+    const busan = stopOf(journey, 'b1');
+    expect(busan.photoIds).toEqual(['b1', 'lost', 'old', 'shot', 'b2']);
+    expect(busan.photoCount).toBe(5);
+    expect(journey.unlocated).toEqual([]);
+  });
+
+  test('넣은 사진은 지점 · 구간 · 여행의 시각과 기간을 바꾸지 않아요', async () => {
+    // given
+    const before = await buildJourney(photos, [], findPlace);
+    const corrections = [place('c1', ['lost', 'old', 'shot', 'b1'])];
+
+    // when
+    const journey = await buildJourney(photos, corrections, findPlace);
+
+    // then
+    expect(before.unlocated).toEqual(['lost', 'old', 'shot']);
+    expect(withoutPhotos(journey)).toEqual(withoutPhotos(before));
+  });
+
+  test('사진이 한 장뿐인 지점에 넣어도 그 지점의 시각은 위치 있는 사진의 시각이에요', async () => {
+    // given: 제주는 j1 한 장이라 넣은 사진이 목록의 끝에 놓여요
+    const before = await buildJourney(photos, [], findPlace);
+    const corrections = [place('c1', ['old', 'shot', 'j1'])];
+
+    // when
+    const journey = await buildJourney(photos, corrections, findPlace);
+
+    // then: 찍은 시각이 없는 사진이 끝이어도 지점과 집으로 돌아오는 구간의 시각이 그대로예요
+    const jeju = stopOf(journey, 'j1');
+    expect(jeju.photoIds).toEqual(['j1', 'old', 'shot']);
+    expect(jeju.from).toBe('2026-01-13T15:00:00+09:00');
+    expect(jeju.to).toBe('2026-01-13T15:00:00+09:00');
+    expect(withoutPhotos(journey)).toEqual(withoutPhotos(before));
+    expect(journey.legs.every((leg) => Number.isFinite(leg.hours))).toBe(true);
+  });
+
+  test('넣은 사진을 07에서 빼면 지점에서도 빠져요', async () => {
+    // given
+    const corrections = [place('c1', ['lost', 'shot', 'b1']), exclude('c2', 'lost')];
+
+    // when
+    const journey = await buildJourney(photos, corrections, findPlace);
+
+    // then
+    expect(stopOf(journey, 'b1').photoIds).toEqual(['b1', 'shot', 'b2']);
+    expect(journey.excluded).toEqual(['lost']);
+    expect(journey.unlocated).toEqual(['old']);
+  });
+
+  test('기준 사진을 07에서 빼도 넣은 사진은 그 지점에 남아요', async () => {
+    // given: 기준 사진 b1을 빼면 부산 지점은 b2 한 장이에요
+    const corrections = [place('c1', ['lost', 'shot', 'b1']), exclude('c2', 'b1')];
+
+    // when
+    const journey = await buildJourney(photos, corrections, findPlace);
+
+    // then
+    const busan = stopOf(journey, 'b2');
+    expect(busan.photoIds).toEqual(['b2', 'lost', 'shot']);
+    expect(busan.from).toBe('2026-01-12T11:00:00+09:00');
+    expect(busan.to).toBe('2026-01-12T11:00:00+09:00');
+    expect(journey.unlocated).toEqual(['old']);
+  });
+
+  test('기준 사진을 영구 삭제하면 넣은 사진이 위치 확인 필요로 돌아가요', async () => {
+    // given: 서버가 지운 사진의 연결을 지워서, 보정에는 넣은 사진만 남아요
+    const corrections = cascadeDeletedPhoto([place('c1', ['lost', 'shot', 'b1'])], 'b1');
+    const kept = photos.filter((item) => item.id !== 'b1');
+
+    // when
+    const journey = await buildJourney(kept, corrections, findPlace);
+
+    // then
+    expect(corrections[0].photoIds).toEqual(['lost', 'shot']);
+    expect(stopOf(journey, 'b2').photoIds).toEqual(['b2']);
+    expect(journey.unlocated).toEqual(['lost', 'old', 'shot']);
+  });
+
+  test('넣은 사진만 든 지점에서 출발하는 이동 수단 보정은 위치 있는 사진으로 걸어요', async () => {
+    // given: 부산 → 제주 구간을 부산의 마지막 위치 있는 사진(b2)으로 고쳐요
+    const corrections = [
+      place('c1', ['shot', 'b1']),
+      { id: 'c2', type: 'mode', fromPhotoId: 'b2', mode: 'car' },
+    ];
+
+    // when
+    const journey = await buildJourney(photos, corrections, findPlace);
+
+    // then
+    const leg = journey.legs.find((item) => item.from === 'b1' && item.to === 'j1');
+    expect(leg).toMatchObject({ mode: 'car', modeSource: 'user' });
+    expect(leg.departAt).toBe('2026-01-12T11:00:00+09:00');
+  });
+
+  test('edge의 시드니에서 위치가 꺼져 있던 하루 사진을 넣으면 시드니의 사진만 늘어요', async () => {
+    // given
+    const lostIds = ['p_6a6b8f', 'p_f0656b', 'p_1b0115'];
+    const corrections = [...edgeSeed.corrections, place('c_place', [...lostIds, 'p_0b4ad7'])];
+    const findEdgePlace = makeFindPlace(edgeGroup);
+    const before = await buildJourney(edgeSeed.photos, edgeSeed.corrections, findEdgePlace);
+
+    // when
+    const journey = await buildJourney(edgeSeed.photos, corrections, findEdgePlace);
+
+    // then
+    const sydney = journey.stops.find((stop) => stop.photoIds.includes('p_0b4ad7'));
+    const sydneyBefore = before.stops.find((stop) => stop.id === sydney.id);
+    expect(sydney.photoIds).toEqual(expect.arrayContaining(lostIds));
+    expect(sydney.photoCount).toBe(sydneyBefore.photoCount + 3);
+    expect(journey.unlocated).toEqual(before.unlocated.filter((id) => !lostIds.includes(id)));
+    expect(withoutPhotos(journey)).toEqual(withoutPhotos(before));
   });
 });
