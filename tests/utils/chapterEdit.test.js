@@ -7,6 +7,7 @@ import {
   formatPhotoCaption,
   getDayNumber,
   pickEditPhoto,
+  selectAttachablePhotos,
   selectPhotosOfDate,
 } from '@/utils/chapterEdit';
 import { selectStopPhotoDetails } from '@/utils/selectStopPhotos';
@@ -52,6 +53,104 @@ describe('selectPhotosOfDate', () => {
     selectPhotosOfDate(photos, '2025-07-12');
 
     expect(ids(photos)).toEqual(['b', 'a']);
+  });
+});
+
+describe('selectAttachablePhotos (#299)', () => {
+  const dates = ['2025-07-12', '2025-07-13'];
+  const stopPhotos = [
+    photo('d12', '2025-07-12T08:00:00'),
+    photo('d13', '2025-07-13T09:00:00'),
+    photo('nodate', null),
+    photo('early', '2025-07-01T09:00:00'),
+    photo('late', '2025-07-20T09:00:00'),
+    // 앞 지점과 겹치는 날처럼 글 쓸 날짜 밖에서 찍었지만 사용자가 넣지 않은 사진이에요
+    photo('overlap', '2025-07-11T09:00:00'),
+  ];
+  const placedIds = new Set(['nodate', 'early', 'late', 'd13']);
+
+  test('찍은 날짜가 없는 넣은 사진은 글 쓸 날짜마다 그날 사진 뒤에 따로 나와요', () => {
+    for (const date of dates) {
+      expect(ids(selectAttachablePhotos(stopPhotos, date, dates, placedIds).extraPhotos)).toContain(
+        'nodate',
+      );
+    }
+  });
+
+  test('찍은 날이 글 쓸 날짜 밖인 넣은 사진도 글 쓸 날짜마다 지점의 순서로 나와요', () => {
+    for (const date of dates) {
+      expect(ids(selectAttachablePhotos(stopPhotos, date, dates, placedIds).extraPhotos)).toEqual([
+        'nodate',
+        'early',
+        'late',
+      ]);
+    }
+  });
+
+  test('넣지 않은 사진은 날짜가 없거나 밖이어도 내놓지 않아요(거짓 표시를 막아요)', () => {
+    const { dayPhotos, extraPhotos } = selectAttachablePhotos(
+      stopPhotos,
+      '2025-07-12',
+      dates,
+      placedIds,
+    );
+
+    expect(ids(extraPhotos)).not.toContain('overlap');
+    expect(ids(dayPhotos)).not.toContain('overlap');
+    expect(selectAttachablePhotos(stopPhotos, '2025-07-12', dates).extraPhotos).toEqual([]);
+    expect(
+      ids(selectAttachablePhotos([photo('n', null)], '2025-07-12', dates, new Set()).extraPhotos),
+    ).toEqual([]);
+  });
+
+  test('글 쓸 날짜 안에서 찍은 사진은 넣은 사진이어도 그 날짜에만 나오고 표시가 없어요', () => {
+    const first = selectAttachablePhotos(stopPhotos, '2025-07-12', dates, placedIds);
+    const second = selectAttachablePhotos(stopPhotos, '2025-07-13', dates, placedIds);
+
+    expect(ids(first.dayPhotos)).toEqual(['d12']);
+    expect(ids(second.dayPhotos)).toEqual(['d13']);
+    expect(ids(first.extraPhotos)).not.toContain('d13');
+    expect(ids(second.extraPhotos)).not.toContain('d13');
+  });
+
+  test('그날 사진과 직접 넣은 사진이 겹치지 않아요', () => {
+    const { dayPhotos, extraPhotos } = selectAttachablePhotos(
+      stopPhotos,
+      '2025-07-12',
+      dates,
+      placedIds,
+    );
+
+    expect(ids(dayPhotos).filter((id) => ids(extraPhotos).includes(id))).toEqual([]);
+  });
+
+  test('받은 날짜 목록에 없는 날짜의 글이어도 그날 사진을 직접 넣은 사진으로 또 내놓지 않아요', () => {
+    const { dayPhotos, extraPhotos } = selectAttachablePhotos(
+      stopPhotos,
+      '2025-07-20',
+      dates,
+      placedIds,
+    );
+
+    expect(ids(dayPhotos)).toEqual(['late']);
+    expect(ids(extraPhotos)).toEqual(['nodate', 'early']);
+  });
+
+  test('글 쓸 날짜가 비어 있으면 넣은 사진만 나오고, 넣지 않은 사진은 안 나와요', () => {
+    const { extraPhotos } = selectAttachablePhotos(stopPhotos, '2025-07-12', [], placedIds);
+
+    expect(ids(extraPhotos)).toEqual(['d13', 'nodate', 'early', 'late']);
+  });
+
+  test('사진이 없으면 빈 배열이고, 받은 배열의 순서는 바꾸지 않아요', () => {
+    const before = ids(stopPhotos);
+
+    expect(selectAttachablePhotos([], '2025-07-12', dates, placedIds)).toEqual({
+      dayPhotos: [],
+      extraPhotos: [],
+    });
+    selectAttachablePhotos(stopPhotos, '2025-07-12', dates, placedIds);
+    expect(ids(stopPhotos)).toEqual(before);
   });
 });
 
@@ -143,6 +242,15 @@ describe('formatPhotoCaption', () => {
     const caption = formatPhotoCaption(photo('x', null, { fileName: 'IMG_0188.JPG' }), '밴쿠버');
 
     expect(caption).toBe('IMG_0188.JPG · 밴쿠버');
+  });
+
+  test('촬영 시각이 아예 없는 사진(undefined)도 날짜 칸만 비고 나머지는 그대로예요', () => {
+    expect(formatPhotoCaption(photo('x', undefined, { fileName: 'NODATE.JPG' }), '다낭')).toBe(
+      'NODATE.JPG · 다낭',
+    );
+    expect(formatPhotoCaption(photo('x', null, { fileName: 'NODATE.JPG' }), '다낭')).not.toMatch(
+      /undefined|null|NaN|\d{4}\./,
+    );
   });
 
   test('파일 이름이 없으면 그 부분만 빼요', () => {

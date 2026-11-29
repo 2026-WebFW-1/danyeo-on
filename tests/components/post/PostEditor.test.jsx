@@ -1000,6 +1000,56 @@ describe('사진', () => {
     expect(savePost).toHaveBeenCalledWith(expect.objectContaining({ photoIds: post.photoIds }));
   });
 
+  describe('직접 넣은 사진(extraPhotos, #299)', () => {
+    const EXTRA = { id: 'p_x', fileKey: null, fileName: 'X.JPG', takenAt: null };
+    const withExtra = (posts) => open(posts, { dayPhotos: DAY_PHOTOS, extraPhotos: [EXTRA] });
+
+    test('새 글은 그날 사진만 골라져 있고, 직접 넣은 사진은 맨 뒤에 안 골라진 채 있어요', async () => {
+      // when
+      await withExtra([]);
+
+      // then
+      expect(selectedLabels()).toEqual(['사진 A.JPG 빼기', '사진 B.JPG 빼기', '사진 C.JPG 빼기']);
+      expect(photoButtons().at(-1).getAttribute('aria-label')).toBe(
+        '사진 X.JPG 넣기 (직접 넣은 사진)',
+      );
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    test('글에 붙은 직접 넣은 사진은 골라진 채 열리고, 저장해도 빠지지 않아요', async () => {
+      // given
+      vi.mocked(savePost).mockResolvedValue();
+      await withExtra([{ ...post, photoIds: ['p_x', 'p_a'] }]);
+
+      // then
+      expect(selectedLabels()).toEqual(['사진 X.JPG 빼기 (직접 넣은 사진)', '사진 A.JPG 빼기']);
+      expect(saveButton().disabled).toBe(true);
+
+      // when
+      await type(titleInput(), '새 제목');
+      await click(saveButton());
+
+      // then
+      expect(savePost).toHaveBeenCalledWith(expect.objectContaining({ photoIds: ['p_x', 'p_a'] }));
+    });
+
+    test('그날 사진이 없어도 직접 넣은 사진이 있으면 사진 칸이 있고, 골라서 저장할 수 있어요', async () => {
+      // given
+      vi.mocked(savePost).mockResolvedValue();
+      await open([], { dayPhotos: [], extraPhotos: [EXTRA] });
+
+      // then
+      expect(photoButtons()).toHaveLength(1);
+
+      // when
+      await click(container.querySelector('[aria-label="사진 X.JPG 넣기 (직접 넣은 사진)"]'));
+      await click(saveButton());
+
+      // then
+      expect(savePost).toHaveBeenCalledWith(expect.objectContaining({ photoIds: ['p_x'] }));
+    });
+  });
+
   test('저장 중에는 사진 버튼이 꺼져요', async () => {
     // given
     const request = deferred();

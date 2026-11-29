@@ -40,6 +40,38 @@ afterEach(async () => {
 });
 
 describe('PostPhotoPicker', () => {
+  test("직접 넣은 사진은 '직접' 표시와 이름 끝 설명이 붙고, 안내 줄이 한 번 나와요(#299)", async () => {
+    // when
+    await render({ selectedIds: ['p_a'], extraIds: ['p_c'] });
+
+    // then
+    expect(photoLabels()).toEqual([
+      '사진 A.JPG 빼기',
+      '사진 B.JPG 넣기',
+      '사진 C.JPG 넣기 (직접 넣은 사진)',
+    ]);
+    expect(findButton('사진 C.JPG 넣기 (직접 넣은 사진)').textContent).toContain('직접');
+    expect(findButton('사진 B.JPG 넣기').textContent).not.toContain('직접');
+    expect(container.textContent).toContain('직접 넣은 사진이에요');
+  });
+
+  test('직접 넣은 사진이 없으면 표시도 안내도 없어요', async () => {
+    await render({ selectedIds: ['p_a'] });
+
+    expect(container.textContent).not.toContain('직접');
+  });
+
+  test('직접 넣은 사진도 눌러서 넣고 뺄 수 있어요', async () => {
+    // given
+    await render({ selectedIds: ['p_a'], extraIds: ['p_c'] });
+
+    // when
+    await click(findButton('사진 C.JPG 넣기 (직접 넣은 사진)'));
+
+    // then
+    expect(onChange).toHaveBeenCalledWith(['p_a', 'p_c']);
+  });
+
   test('고른 사진이 그 순서로 앞에, 안 고른 사진이 뒤에 보여요', async () => {
     // when
     await render({ selectedIds: ['p_c', 'p_a'] });

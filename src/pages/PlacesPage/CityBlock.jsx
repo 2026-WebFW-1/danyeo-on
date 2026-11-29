@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 
 import ArrowLink from '@/components/common/ArrowLink';
 import WriteDateMenu from '@/components/common/WriteDateMenu';
@@ -49,6 +49,7 @@ export default function CityBlock({ block, index, outWidth, onOpenPhoto }) {
   const postsId = useId();
   const hasPosts = !stop.chapter && posts.length > 0;
   const canWrite = block.writeDays.length > 0;
+  const writeDates = useMemo(() => block.writeDays.map((day) => day.date), [block.writeDays]);
 
   const handleTogglePosts = () => {
     setEditingDate(null);
@@ -125,6 +126,7 @@ export default function CityBlock({ block, index, outWidth, onOpenPhoto }) {
           date={editingDate}
           hasPost={posts.some((post) => post.date === editingDate)}
           photoDetails={block.photoDetails}
+          dates={writeDates}
           onClose={() => handleCloseEditor(editingDate)}
         />
       )}

@@ -97,6 +97,7 @@ export default function ChapterView({
           date={editingDate}
           post={posts.find((post) => post.date === editingDate)}
           stopPhotos={stopPhotos}
+          dates={dates}
           onOpenPhoto={handleOpenPhoto}
           onClose={() => setEditingDate(null)}
         />
