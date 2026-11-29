@@ -61,7 +61,7 @@ export default function PostEditView({
     date,
   );
   const dayNumber = getDayNumber(stop, date);
-  const placedIds = usePlacedPhotoIds(post?.photoIds);
+  const placedIds = usePlacedPhotoIds(date, post?.photoIds);
   const { dayPhotos, extraPhotos } = selectAttachablePhotos(stopPhotos, date, dates, placedIds);
 
   useEffect(() => {

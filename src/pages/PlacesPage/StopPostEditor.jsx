@@ -31,7 +31,10 @@ import { getDayNumber, selectAttachablePhotos } from '@/utils/chapterEdit';
  */
 export default function StopPostEditor({ stop, date, hasPost, photoDetails, dates, onClose }) {
   const ref = useRef(null);
-  const placedIds = usePlacedPhotoIds(usePostStore((state) => state.byDate[date]?.photoIds));
+  const placedIds = usePlacedPhotoIds(
+    date,
+    usePostStore((state) => state.byDate[date]?.photoIds),
+  );
   const { dayPhotos, extraPhotos } = useMemo(
     () => selectAttachablePhotos(photoDetails, date, dates, placedIds),
     [photoDetails, date, dates, placedIds],
