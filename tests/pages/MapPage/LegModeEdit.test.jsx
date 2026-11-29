@@ -165,45 +165,12 @@ describe('01 이동 수단 고치기 모드', () => {
   test('목록 줄에 포커스하면 지도에서 그 구간을 진하게 그려요', async () => {
     await openEditing();
 
-    // #314 실험: CI에서만 가끔 하이라이트가 없어요. 실패할 때 초점 이벤트 순서를 남겨요.
-    const events = [];
-    const button = getPanelModeButton(BANFF_ROUTE, '차');
-    for (const type of ['focus', 'focusin', 'blur', 'focusout']) {
-      button.addEventListener(type, (event) =>
-        events.push(
-          `${type}${event.isTrusted ? '' : '(synthetic)'}@${Math.round(performance.now())}`,
-        ),
-      );
-    }
-    // 두 번째 가설: 앞 테스트가 남긴 마우스 커서 아래로 목록이 그려져 다른 줄에 pointerenter가 와요.
-    for (const type of ['pointerover', 'pointerout']) {
-      getPanel().addEventListener(type, (event) =>
-        events.push(
-          `${type}:${event.target.closest('li')?.textContent.slice(0, 12) ?? '-'}@${Math.round(performance.now())}`,
-        ),
-      );
-    }
-    await act(async () => {
-      button.focus();
-      // 창 포커스가 없으면 Chrome이 focus 이벤트를 미뤄요(CI에서 다른 파일과 같이 돌 때, #314).
-      // React onFocus는 focusin을 들어서 직접 보내요.
-      button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    });
+    // CI는 여러 테스트를 한 브라우저에서 돌려서, 앞 테스트가 남긴 마우스 커서 아래로 목록이 그려지면
+    // 다른 줄에 pointerenter가 와 하이라이트를 덮어써요(#314). 이 테스트는 초점만 보려고 마우스를 막아요.
+    getPanel().style.pointerEvents = 'none';
+    await act(async () => getPanelModeButton(BANFF_ROUTE, '차').focus());
 
-    const highlight = container.querySelector(`[data-leg-highlight="${BANFF_LEG.id}"]`);
-    if (!highlight) {
-      console.error('[#314]', {
-        events,
-        hasFocus: document.hasFocus(),
-        isActive: document.activeElement === button,
-        rowHighlighted: button.closest('li')?.className.includes('bg-paper'),
-        doneCount: container.querySelectorAll('path.stroke-accent\\/80').length,
-        highlightedRow: getPanel().querySelector('li.bg-paper')?.textContent.slice(0, 20) ?? null,
-        mapHighlight: container.querySelector('[data-leg-highlight]')?.dataset.legHighlight ?? null,
-        hoveredRow: getPanel().querySelector('li:hover')?.textContent.slice(0, 20) ?? null,
-      });
-    }
-    expect(highlight).not.toBeNull();
+    expect(container.querySelector(`[data-leg-highlight="${BANFF_LEG.id}"]`)).not.toBeNull();
   });
 
   test('바꾼 게 없이 완료를 누르면 저장하지 않고 끝내요', async () => {
