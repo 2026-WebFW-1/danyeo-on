@@ -720,16 +720,30 @@ export function buildPlaceInput(photoIds, option) {
  *
  * @typedef {object} PlacedGroup
  * @property {string} key 그 보정의 ID
- * @property {string[]} correctionIds [되돌리기]가 지울 보정
+ * @property {string[]} correctionIds [되돌리기]가 지울 보정. 같은 요청이 두 번 저장된 보정도 모두 들어요
  * @property {import('@/types').PhotoRef[]} photos 넣은 사진. 뺀 사진은 빠져 있어요
  * @property {string | null} city 넣은 지점의 도시. 지점을 못 찾으면 null
  * @property {string | null} dateRange 넣은 지점의 머문 기간
  */
 
 /**
+ * 두 place 보정의 photoIds가 순서까지 같은지 봐요. 한 요청이 두 번 저장되면 배열이 똑같아요.
+ *
+ * @param {string[]} a
+ * @param {string[]} b
+ * @returns {boolean}
+ */
+const isSamePhotoIds = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
+
+/**
  * 지점에 넣은 사진을 넣은 묶음별로 보여 줘요. 되돌릴 수 있게 07b 아래에 그려요. 최근에 넣은 묶음이 앞이에요.
  * 지점은 기준 사진이 든 지점이에요. 기준 사진을 빼서 지점에 없으면 넣은 사진이 든 지점을 찾고,
  * 그것도 없으면(그곳 사진을 모두 뺌) 지점 없이 보여 줘서 되돌릴 수 있게 해요.
+ * 같은 요청이 두 번 저장돼 place 보정이 겹쳤으면(같은 순간에 두 번 눌렀던 계정, #300) 줄은 하나로 보이고,
+ * 겹친 보정을 모두 correctionIds에 담아 [되돌리기] 한 번에 사진이 돌아와요.
+ * 겹친 보정은 저장된 photoIds(넣은 사진과 기준 사진, 순서까지)가 이긴 보정과 똑같고, 그 사진의 내력에서 이긴 보정 바로 앞부터
+ * 끊기지 않고 이어진 것만이에요. 지금 줄에 보이는 사진과는 견주지 않아요. 일부 사진만 겹치거나 기준 사진이 다르거나
+ * 사이에 다른 보정이 끼어 있으면 겹친 보정이 아니라서, 그 보정은 따로 남아요.
  *
  * @param {import('@/types').Journey | null | undefined} journey
  * @param {import('@/utils/journey/placements').Placement[]} placements selectPlacements의 값
@@ -747,10 +761,10 @@ export function selectPlacedGroups(journey, placements, photos, excludedIds) {
   /** @type {Map<string, PlacedGroup>} */
   const byCorrectionId = new Map();
 
-  for (const { photoId, correctionId, anchor } of placements) {
+  for (const { photoId, correctionId, anchor, photoIds, earlier } of placements) {
     if (excludedIds.has(photoId)) continue;
+    const stop = stopByPhotoId.get(anchor.photoId) ?? stopByPhotoId.get(photoId);
     if (!byCorrectionId.has(correctionId)) {
-      const stop = stopByPhotoId.get(anchor.photoId) ?? stopByPhotoId.get(photoId);
       byCorrectionId.set(correctionId, {
         key: correctionId,
         correctionIds: [correctionId],
@@ -759,9 +773,15 @@ export function selectPlacedGroups(journey, placements, photos, excludedIds) {
         dateRange: stop ? formatDateRange(stop.from, stop.to) : null,
       });
     }
-    byCorrectionId
-      .get(correctionId)
-      .photos.push({ id: photoId, fileKey: photoById.get(photoId)?.fileKey ?? null });
+    const group = byCorrectionId.get(correctionId);
+    group.photos.push({ id: photoId, fileKey: photoById.get(photoId)?.fileKey ?? null });
+    // 이긴 보정과 photoIds가 똑같은 보정만 겹친 보정이에요. 이긴 보정에서 거슬러 올라가다 다른 보정을 만나면 멈춰요.
+    for (const earlierCorrection of earlier.toReversed()) {
+      if (!isSamePhotoIds(earlierCorrection.photoIds, photoIds)) break;
+      if (!group.correctionIds.includes(earlierCorrection.correctionId)) {
+        group.correctionIds.push(earlierCorrection.correctionId);
+      }
+    }
   }
 
   return [...byCorrectionId.values()].toReversed();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import PhotoGridCell from '@/components/common/PhotoGridCell';
 import { SORT_GROUP_PREVIEW_COUNT } from '@/constants/photoSort';
@@ -24,6 +24,8 @@ import StopPicker from './StopPicker';
  *    일부만 실패하면 실패한 사진만 남아서, 다시 누르면 남은 사진만 빼요.
  *  - 피그마 07b의 추정 위치 · 확신 · [모두 ○○로]와, 새 위치를 지도에서 찍는 [직접 지정](C109)은 다루지 않아요.
  *  - 사진은 앞에서부터 SORT_GROUP_PREVIEW_COUNT장만 보여 주고 나머지는 +N으로 적어요. 묶음이 화면 가까이 왔을 때 그려요.
+ *  - 요청 중에 온 누름은 무시해요. 버튼의 disabled는 다시 그린 뒤에야 걸려서, 같은 순간에 두 번 눌리면
+ *    보정이 두 번 저장돼요. 그래서 ref로 바로 막아요(#300). 지점에 넣기와 제외는 서로의 요청 중에도 막아요.
  *  - 펼침 · 요청 중 · 실패는 이 묶음에서만 쓰는 값이라 여기 둬요. 실패 안내는 누른 버튼 가까이에 둬요:
  *    제외는 머리 줄의 버튼 아래, 넣기는 목록의 확정 줄(StopPicker)이에요.
  *
@@ -39,6 +41,8 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
   const [isOpen, setIsOpen] = useState(false);
   // 진행 중인 요청이에요. 'place' · 'exclude' · null
   const [working, setWorking] = useState(null);
+  // 같은 순간에 온 두 번째 누름은 다시 그리기 전이라 working으로는 못 막아요. 바로 읽을 수 있는 ref로 한 번 더 막아요(#300).
+  const isRunningRef = useRef(false);
   const [failed, setFailed] = useState(null);
   const preview = group.photos.slice(0, SORT_GROUP_PREVIEW_COUNT);
   const restCount = group.photos.length - preview.length;
@@ -47,6 +51,8 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
   const photoIds = group.photos.map((photo) => photo.id);
 
   const run = async (kind, action) => {
+    if (isRunningRef.current) return;
+    isRunningRef.current = true;
     setWorking(kind);
     setFailed(null);
     try {
@@ -55,6 +61,7 @@ export default function UnlocatedGroup({ group, stopOptions, canEdit, onPlace, o
       console.error(error);
       setFailed(kind);
     } finally {
+      isRunningRef.current = false;
       setWorking(null);
     }
   };
