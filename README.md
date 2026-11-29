@@ -86,18 +86,18 @@ node --env-file=.env.local scripts/reset-empty.mjs --yes  # 실제로 비움
 
 앱 안에서는 `/credits`(01 지도 오른쪽 아래의 [출처])에서 볼 수 있어요.
 
-| 데이터                 | 출처                                                                                                             | 라이선스 · 표기                                                                     |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| 지점 이름(도시 · 나라) | OpenStreetMap의 공개 [Nominatim](https://nominatim.org/) 서버 (`src/constants/geocode.js`)                       | ODbL. [`© OpenStreetMap contributors`](https://www.openstreetmap.org/copyright)     |
-| 세계 지도 모양         | [Natural Earth](https://www.naturalearthdata.com/)를 담은 [world-atlas](https://github.com/topojson/world-atlas) | Natural Earth는 퍼블릭 도메인(표기 의무 없음), world-atlas는 ISC(© Michael Bostock) |
-| 데모 사진              | 위키미디어 공용(출처가 적힌 사진 기준)                                                                           | 사진마다 달라요(CC0 · CC BY · CC BY-SA · 퍼블릭 도메인)                             |
+| 데이터                 | 출처                                                                                                             | 라이선스 · 표기                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 지점 이름(도시 · 나라) | OpenStreetMap의 공개 [Nominatim](https://nominatim.org/) 서버 (`src/constants/geocode.js`)                       | ODbL. [`© OpenStreetMap contributors`](https://www.openstreetmap.org/copyright)          |
+| 세계 지도 모양         | [Natural Earth](https://www.naturalearthdata.com/)를 담은 [world-atlas](https://github.com/topojson/world-atlas) | Natural Earth는 퍼블릭 도메인(표기 의무 없음), world-atlas는 ISC(© Michael Bostock)      |
+| 데모 사진              | 위키미디어 공용(출처가 적힌 사진 기준)                                                                           | 사진마다 달라요(CC0 · CC BY · CC BY-SA · 퍼블릭 도메인 · 공공누리 제1유형 · Attribution) |
 
 데모 사진의 저작자 · 라이선스 · 원본 주소는 아래 파일에 있고, `/credits`가 로그인한 데모 계정이 쓰는 사진만 골라 보여 줘요.
 
 - 추가 확보한 사진: Supabase Storage `demo-assets`의 `<uuid>/<인물>/coverage-credits.json`
 - 처음부터 있던 사진: `public/photos/credits.json`. 109장 가운데 9장은 저작자 · 라이선스가 비어 있어요. 사진 파일이 없는 항목이라 화면에 쓰이지 않아요.
 
-CC BY · CC BY-SA 사진은 저작자 표시가 있어야 쓸 수 있어요. 사진을 바꾸거나 다른 곳에 다시 올릴 때는 이 파일들도 같이 맞춰 주세요.
+CC BY · CC BY-SA · 공공누리 제1유형 · Attribution 사진은 저작자(출처) 표시가 있어야 쓸 수 있어요. 사진을 바꾸거나 다른 곳에 다시 올릴 때는 이 파일들도 같이 맞춰 주세요.
 
 ## 명령어
 
