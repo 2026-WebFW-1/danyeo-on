@@ -165,6 +165,9 @@ describe('01 이동 수단 고치기 모드', () => {
   test('목록 줄에 포커스하면 지도에서 그 구간을 진하게 그려요', async () => {
     await openEditing();
 
+    // CI는 여러 테스트를 한 브라우저에서 돌려서, 앞 테스트가 남긴 마우스 커서 아래로 목록이 그려지면
+    // 다른 줄에 pointerenter가 와 하이라이트를 덮어써요(#314). 이 테스트는 초점만 보려고 마우스를 막아요.
+    getPanel().style.pointerEvents = 'none';
     await act(async () => getPanelModeButton(BANFF_ROUTE, '차').focus());
 
     expect(container.querySelector(`[data-leg-highlight="${BANFF_LEG.id}"]`)).not.toBeNull();
