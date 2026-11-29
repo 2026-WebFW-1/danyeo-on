@@ -88,7 +88,7 @@ describe('formatPassportStats', () => {
       { label: 'HOURS', value: '97', note: '기내에서' },
       { label: 'DAYS AWAY', value: '98', note: '집 밖에서 잔 날' },
       { label: 'COUNTRIES', value: '9', note: '19개 도시' },
-      { label: 'PHOTOS', value: '90', note: '위치 기록된 사진' },
+      { label: 'PHOTOS', value: '90', note: '여행에 담긴 사진' },
     ]);
   });
 

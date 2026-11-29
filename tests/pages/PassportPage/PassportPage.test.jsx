@@ -79,7 +79,7 @@ describe('PassportPage', () => {
       ['HOURS', '97', '기내에서'],
       ['DAYS AWAY', '98', '집 밖에서 잔 날'],
       ['COUNTRIES', '9', '19개 도시'],
-      ['PHOTOS', '90', '위치 기록된 사진'],
+      ['PHOTOS', '90', '여행에 담긴 사진'],
     ]);
   });
 
