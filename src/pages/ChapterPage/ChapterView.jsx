@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 
 import Lightbox from '@/components/common/Lightbox';
 import { selectChapterCollage } from '@/utils/chapterCollage';
-import { buildWriteDays } from '@/utils/chapterEdit';
+import { buildWriteDays, formatPhotoCaption } from '@/utils/chapterEdit';
 import { layoutCollage } from '@/utils/layoutCollage';
 import { toLocalDate } from '@/utils/localDate';
 import { createSeed } from '@/utils/seededPick';
@@ -41,7 +41,8 @@ const NO_DATES = [];
  * @param {import('@/types').ChapterItem} props.chapter 챕터 순번(no·total)
  * @param {import('@/types').Post[]} props.posts 지점의 글(날짜순)
  * @param {import('@/types').PhotoRef[]} props.photos 지점의 사진(시간 순서)
- * @param {import('@/types').Photo[]} [props.stopPhotos] 같은 사진을 파일 이름·촬영 시각까지 담은 것. 글 고치는 화면의 그날 사진과, 사진별 글 메모의 날짜에 써요
+ * @param {import('@/types').Photo[]} [props.stopPhotos] 같은 사진을 파일 이름·촬영 시각까지 담은 것. 글 고치는 화면의 그날 사진,
+ *   사진별 글 메모의 날짜, 크게 보는 사진 아래의 설명에 써요
  * @param {Record<string, string>} props.notes 사진 id → 사진별 글 본문
  * @param {string[]} [props.dates] [+ 글 쓰기]에서 고를 수 있는 날(YYYY-MM-DD, 시간 순서). 없으면 [+ 글 쓰기]를 그리지 않아요
  * @param {import('@/types').Stop | null} props.nextStop 같은 여행의 다음 지점. 없으면 null
@@ -79,6 +80,13 @@ export default function ChapterView({
   );
   const target = useMemo(() => getContinueTarget(stop, nextStop), [stop, nextStop]);
   const writeDays = useMemo(() => buildWriteDays(stop, dates, posts), [stop, dates, posts]);
+
+  // 크게 보는 사진 아래의 한 줄 설명이에요(#322). 파일 이름·촬영 시각은 stopPhotos에만 있어서 id로 찾아요.
+  const openPhotoDetail =
+    openIndex === null
+      ? undefined
+      : stopPhotos.find((candidate) => candidate.id === photos[openIndex]?.id);
+  const openCaption = openPhotoDetail ? formatPhotoCaption(openPhotoDetail, stop.city) : undefined;
 
   const handleOpenPhoto = (photo) => {
     const index = photos.findIndex((candidate) => candidate.id === photo.id);
@@ -118,6 +126,7 @@ export default function ChapterView({
         index={openIndex}
         onClose={() => setOpenIndex(null)}
         onChange={setOpenIndex}
+        caption={openCaption}
       />
     </main>
   );
