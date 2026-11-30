@@ -21,6 +21,8 @@ const BUTTON_CLASS =
  *  - 닫기는 닫기 버튼·뒷배경 누르기·Esc, 넘기기는 이전·다음 버튼과 ←/→ 키예요.
  *    처음·끝에서는 그쪽 버튼이 없어요(돌지 않아요).
  *  - 열리면 창에 포커스를 둬서 ←/→ 키가 들리고, 닫히면 누르기 전 곳으로 포커스를 돌려줘요.
+ *  - caption을 주면 사진 아래 여백에 한 줄로 보여 줘요(#322). 02 챕터가 파일 이름 · 촬영 날짜 · 도시를 넘겨요.
+ *    한 줄을 넘으면 끝을 줄여요. 주지 않으면 지금까지처럼 사진만 보여요.
  *  - 사진이 없거나 못 열면 회색 칸을 크게 보여 줘요. 뒷배경은 피그마 scrim-solid(검정 85%)예요.
  *
  * @param {object} props
@@ -28,9 +30,10 @@ const BUTTON_CLASS =
  * @param {number | null} props.index 열린 사진의 번호. null이면 닫힌 상태예요
  * @param {() => void} props.onClose
  * @param {(index: number) => void} props.onChange 넘길 때 새 번호를 알려 줘요
+ * @param {string} [props.caption] 열린 사진 아래에 보여 줄 한 줄 설명. 부르는 쪽이 열린 사진(index)에 맞춰 넘겨요
  * @param {string} [props.className]
  */
-export default function Lightbox({ photos, index, onClose, onChange, className }) {
+export default function Lightbox({ photos, index, onClose, onChange, caption, className }) {
   const dialogRef = useRef(null);
   const photo = index === null ? undefined : photos[index];
   const isOpen = photo !== undefined;
@@ -64,6 +67,7 @@ export default function Lightbox({ photos, index, onClose, onChange, className }
   };
 
   // 버튼(48px, 가장자리에서 16px)이 밝은 사진에 겹쳐 안 보이지 않게 둘레를 비워요(px-20 py-16).
+  // 설명 한 줄은 그 아래쪽 여백(64px) 안에 놓여서 사진을 가리지 않아요.
   return (
     <div
       ref={dialogRef}
@@ -87,6 +91,12 @@ export default function Lightbox({ photos, index, onClose, onChange, className }
         />
       ) : (
         <div className="size-120 max-h-full max-w-full bg-line" />
+      )}
+
+      {caption && (
+        <p className="pointer-events-none absolute inset-x-20 bottom-5 truncate text-center text-sm text-white/80">
+          {caption}
+        </p>
       )}
 
       <button

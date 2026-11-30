@@ -197,6 +197,37 @@ describe('ChapterView 사진 크게 보기', () => {
     expect(forward).toBe(photos.length - 1 - heroIndex);
   });
 
+  test('크게 보는 사진 아래에 파일 이름 · 촬영 날짜 · 도시를 보여 주고, 넘기면 그 사진의 것으로 바뀌어요 (#322)', async () => {
+    const details = selectStopPhotoDetails(stop, seojinSeed.photos);
+    await render({ stopPhotos: details });
+    const captionOf = (photo) => {
+      const detail = details.find((item) => item.id === photo.id);
+      const date = detail.takenAt.slice(0, 10).replaceAll('-', '.');
+      return `${detail.fileName} · ${date} ${detail.takenAt.slice(11, 16)} · ${stop.city}`;
+    };
+    const { hero } = selectChapterCollage({ stop, posts, photos, notes: {}, seed: SEED });
+    const heroIndex = photos.findIndex((photo) => photo.id === hero.photo.id);
+
+    await act(async () => heroPhotoButton().click());
+
+    expect(dialog().querySelector('p').textContent).toBe(captionOf(photos[heroIndex]));
+
+    const step = heroIndex < photos.length - 1 ? 1 : -1;
+    const label = step === 1 ? '다음 사진' : '이전 사진';
+    await act(async () => dialog().querySelector(`button[aria-label="${label}"]`).click());
+
+    expect(dialog().querySelector('p').textContent).toBe(captionOf(photos[heroIndex + step]));
+  });
+
+  test('촬영 정보를 받지 못한 사진은 설명 없이 사진만 보여 줘요 (#322)', async () => {
+    await render({ stopPhotos: [] });
+
+    await act(async () => heroPhotoButton().click());
+
+    expect(dialog()).not.toBeNull();
+    expect(dialog().querySelector('p')).toBeNull();
+  });
+
   test('닫으면 Lightbox가 사라져요', async () => {
     await render();
 
