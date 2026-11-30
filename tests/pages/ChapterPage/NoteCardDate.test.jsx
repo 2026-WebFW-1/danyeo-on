@@ -42,7 +42,23 @@ describe('메모 카드의 날짜 (#320)', () => {
     expect(body.textContent).toBe('제목 없이 적은 짧은 글');
   });
 
-  test('사진별 글은 날짜가 없어서 본문만 보여 줘요', async () => {
+  test('사진별 글은 그 사진을 찍은 날짜를 보여 줘요', async () => {
+    await render(<NoteCard text="수상비행기 터미널 앞에서" photoDate="2025-06-28" />);
+
+    const [date, body] = container.querySelectorAll('p');
+    expect(date.textContent).toBe('2025-06-28');
+    expect(body.textContent).toBe('수상비행기 터미널 앞에서');
+  });
+
+  test('사진별 글은 날짜가 보여도 눌러서 고치는 버튼이 없어요', async () => {
+    await render(
+      <NoteCard text="수상비행기 터미널 앞에서" photoDate="2025-06-28" onEdit={() => {}} />,
+    );
+
+    expect(container.querySelector('button')).toBeNull();
+  });
+
+  test('찍은 날짜를 모르는 사진의 글은 본문만 보여 줘요', async () => {
     await render(<NoteCard text="수상비행기 터미널 앞에서" />);
 
     expect(container.querySelectorAll('p')).toHaveLength(1);

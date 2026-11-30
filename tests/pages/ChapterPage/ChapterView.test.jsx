@@ -144,6 +144,21 @@ describe('ChapterView 콜라주', () => {
     expect(texts.every((text) => text.startsWith('사진 '))).toBe(true);
   });
 
+  test('사진별 글 메모 카드에는 그 사진을 찍은 날짜가 보여요 (#320)', async () => {
+    const details = selectStopPhotoDetails(stop, seojinSeed.photos);
+    const notes = Object.fromEntries(photos.map((photo) => [photo.id, `사진 ${photo.id}의 글`]));
+
+    await render({ notes, stopPhotos: details });
+
+    const memos = [...container.querySelectorAll('p.line-clamp-3:not(article p)')];
+    expect(memos).toHaveLength(2);
+    memos.forEach((body) => {
+      const photoId = body.textContent.match(/^사진 (\S+)의 글$/)[1];
+      const takenAt = details.find((photo) => photo.id === photoId).takenAt;
+      expect(body.parentElement.previousElementSibling.textContent).toBe(takenAt.slice(0, 10));
+    });
+  });
+
   test('제목 없는 짧은 글도 메모 카드가 돼요', async () => {
     const shortPost = {
       ...posts[1],

@@ -41,8 +41,9 @@ export function pickHeroPhoto(post, photos, coverFileKey) {
  * @property {{ post: import('@/types').Post, photo: import('@/types').PhotoRef | null } | null} hero
  *   사진이 위에 붙는 큰 카드
  * @property {import('@/types').Post[]} cards 글 카드 칸(둘)에 들어갈 글
- * @property {{ id: string, text: string, date?: string }[]} memos 메모 카드 칸(둘)에 들어갈 글.
- *   글(posts)에서 온 것에는 그 글의 날짜(date)가 있고, 사진별 글에는 없어요
+ * @property {{ id: string, text: string, date?: string, photoDate?: string }[]} memos 메모 카드 칸(둘)에 들어갈 글.
+ *   글(posts)에서 온 것에는 그 글의 날짜(date)가 있어요. 사진별 글에는 date가 없고, 그 사진을 찍은 날짜(photoDate)가
+ *   있으면 그것을 보여 줘요(#320)
  * @property {import('@/types').PhotoRef[]} photos 사진 칸(다섯)에 들어갈 사진(hero 사진은 빼요)
  * @property {string[]} stickers 스티커 칸(넷)에 들어갈 글자
  */
@@ -62,10 +63,12 @@ export function pickHeroPhoto(post, photos, coverFileKey) {
  * @param {import('@/types').Post[]} input.posts 지점의 글
  * @param {import('@/types').PhotoRef[]} input.photos 지점의 사진
  * @param {Record<string, string>} [input.notes] 사진 id → 사진별 글 본문
+ * @param {Record<string, string>} [input.photoDates] 사진 id → 찍은 현지 날짜 YYYY-MM-DD. 사진별 글 메모에 보여 줘요.
+ *   촬영 시각이 없는 사진은 들어 있지 않아요
  * @param {number} input.seed 무작위로 고르는 기준(createSeed). 같은 값이면 같은 모양이에요
  * @returns {ChapterCollage}
  */
-export function selectChapterCollage({ stop, posts, photos, notes = {}, seed }) {
+export function selectChapterCollage({ stop, posts, photos, notes = {}, photoDates = {}, seed }) {
   const [heroPost, ...otherTitled] = sortBySeed(posts.filter(hasTitle), seed, getId);
   const heroPhoto = heroPost ? pickHeroPhoto(heroPost, photos, stop.coverFileKey) : null;
 
@@ -74,7 +77,7 @@ export function selectChapterCollage({ stop, posts, photos, notes = {}, seed }) 
     .map((post) => ({ id: post.id, text: post.body, date: post.date }));
   const photoMemos = Object.entries(notes)
     .filter(([, text]) => text.trim() !== '')
-    .map(([photoId, text]) => ({ id: `note-${photoId}`, text }));
+    .map(([photoId, text]) => ({ id: `note-${photoId}`, text, photoDate: photoDates[photoId] }));
 
   return {
     hero: heroPost ? { post: heroPost, photo: heroPhoto } : null,
