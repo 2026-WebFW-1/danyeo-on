@@ -55,7 +55,9 @@ export default function CollageItem({ item, onOpenPhoto, onEdit }) {
         />
       )}
       {item.kind === 'card' && <PostCard post={item.post} onEdit={onEdit} />}
-      {item.kind === 'memo' && <NoteCard text={item.text} date={item.date} onEdit={onEdit} />}
+      {item.kind === 'memo' && (
+        <NoteCard text={item.text} date={item.date} photoDate={item.photoDate} onEdit={onEdit} />
+      )}
       {item.kind === 'photo' && (
         <CollagePhoto
           photo={item.photo}

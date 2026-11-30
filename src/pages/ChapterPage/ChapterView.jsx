@@ -4,6 +4,7 @@ import Lightbox from '@/components/common/Lightbox';
 import { selectChapterCollage } from '@/utils/chapterCollage';
 import { buildWriteDays } from '@/utils/chapterEdit';
 import { layoutCollage } from '@/utils/layoutCollage';
+import { toLocalDate } from '@/utils/localDate';
 import { createSeed } from '@/utils/seededPick';
 import { getContinueTarget } from '@/utils/stopPath';
 
@@ -40,7 +41,7 @@ const NO_DATES = [];
  * @param {import('@/types').ChapterItem} props.chapter 챕터 순번(no·total)
  * @param {import('@/types').Post[]} props.posts 지점의 글(날짜순)
  * @param {import('@/types').PhotoRef[]} props.photos 지점의 사진(시간 순서)
- * @param {import('@/types').Photo[]} [props.stopPhotos] 같은 사진을 파일 이름·촬영 시각까지 담은 것. 글 고치는 화면의 그날 사진에 써요
+ * @param {import('@/types').Photo[]} [props.stopPhotos] 같은 사진을 파일 이름·촬영 시각까지 담은 것. 글 고치는 화면의 그날 사진과, 사진별 글 메모의 날짜에 써요
  * @param {Record<string, string>} props.notes 사진 id → 사진별 글 본문
  * @param {string[]} [props.dates] [+ 글 쓰기]에서 고를 수 있는 날(YYYY-MM-DD, 시간 순서). 없으면 [+ 글 쓰기]를 그리지 않아요
  * @param {import('@/types').Stop | null} props.nextStop 같은 여행의 다음 지점. 없으면 null
@@ -62,9 +63,19 @@ export default function ChapterView({
   const [visitSeed] = useState(createSeed);
   const seed = fixedSeed ?? visitSeed;
 
+  // 사진별 글 메모에 보여 줄 날짜예요(#320). 촬영 시각은 stopPhotos에만 있어요.
+  const photoDates = useMemo(
+    () =>
+      Object.fromEntries(
+        stopPhotos
+          .filter((photo) => photo.takenAt)
+          .map((photo) => [photo.id, toLocalDate(photo.takenAt)]),
+      ),
+    [stopPhotos],
+  );
   const items = useMemo(
-    () => layoutCollage(selectChapterCollage({ stop, posts, photos, notes, seed })),
-    [stop, posts, photos, notes, seed],
+    () => layoutCollage(selectChapterCollage({ stop, posts, photos, notes, photoDates, seed })),
+    [stop, posts, photos, notes, photoDates, seed],
   );
   const target = useMemo(() => getContinueTarget(stop, nextStop), [stop, nextStop]);
   const writeDays = useMemo(() => buildWriteDays(stop, dates, posts), [stop, dates, posts]);

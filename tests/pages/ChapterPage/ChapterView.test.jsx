@@ -60,7 +60,11 @@ const render = (props) =>
   );
 
 const titles = () => [...container.querySelectorAll('article h2')].map((h2) => h2.textContent);
-const memoTexts = () => [...container.querySelectorAll('p.line-clamp-4')].map((p) => p.textContent);
+// 메모 카드의 본문이에요. 날짜가 없는 메모는 4줄, 날짜가 있는 메모는 3줄까지예요(#320). 3줄은 글 카드(article)의 본문도 써서 그 밖에서만 찾아요.
+const memoTexts = () =>
+  [...container.querySelectorAll('p.line-clamp-4, p.line-clamp-3:not(article p)')].map(
+    (p) => p.textContent,
+  );
 const photoButtons = () => [...container.querySelectorAll('button[aria-label="사진 크게 보기"]')];
 const dialog = () => container.querySelector('[role="dialog"]');
 // 글 카드에는 사진 버튼 말고도 [글 고치기] 버튼이 있어서, 사진 버튼으로 좁혀서 찾아요.
@@ -138,6 +142,21 @@ describe('ChapterView 콜라주', () => {
     const texts = memoTexts();
     expect(texts).toHaveLength(2);
     expect(texts.every((text) => text.startsWith('사진 '))).toBe(true);
+  });
+
+  test('사진별 글 메모 카드에는 그 사진을 찍은 날짜가 보여요 (#320)', async () => {
+    const details = selectStopPhotoDetails(stop, seojinSeed.photos);
+    const notes = Object.fromEntries(photos.map((photo) => [photo.id, `사진 ${photo.id}의 글`]));
+
+    await render({ notes, stopPhotos: details });
+
+    const memos = [...container.querySelectorAll('p.line-clamp-3:not(article p)')];
+    expect(memos).toHaveLength(2);
+    memos.forEach((body) => {
+      const photoId = body.textContent.match(/^사진 (\S+)의 글$/)[1];
+      const takenAt = details.find((photo) => photo.id === photoId).takenAt;
+      expect(body.parentElement.previousElementSibling.textContent).toBe(takenAt.slice(0, 10));
+    });
   });
 
   test('제목 없는 짧은 글도 메모 카드가 돼요', async () => {

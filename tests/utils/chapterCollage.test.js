@@ -223,6 +223,19 @@ describe('selectChapterCollage', () => {
       expect(memos[0]).not.toHaveProperty('date');
     });
 
+    test('사진별 글에는 그 사진을 찍은 날짜를 붙여요. 날짜를 모르는 사진은 없이 둬요 (#320)', () => {
+      const { memos } = select({
+        posts: [post('a')],
+        notes: { p1: '첫 사진의 글', p2: '둘째 사진의 글' },
+        photoDates: { p1: '2025-06-28' },
+      });
+
+      const byId = Object.fromEntries(memos.map((memo) => [memo.id, memo]));
+      expect(byId['note-p1'].photoDate).toBe('2025-06-28');
+      expect(byId['note-p2'].photoDate).toBeUndefined();
+      expect(byId['note-p1']).not.toHaveProperty('date');
+    });
+
     test('빈 사진별 글은 버려요', () => {
       expect(select({ posts: [post('a')], notes: { p1: '  ' } }).memos).toEqual([]);
     });
