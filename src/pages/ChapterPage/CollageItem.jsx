@@ -1,3 +1,5 @@
+import { cn } from '@/utils/cn';
+
 import CollagePhoto from './CollagePhoto';
 import { PHOTO_CLASS } from './cardClass';
 import NoteCard from './NoteCard';
@@ -15,11 +17,17 @@ function getBoxStyle({ x, y, width, height, rotate }) {
   };
 }
 
+// 사진이 든 조각(사진 · hero 카드)이에요. 겹쳐서 가려진 사진을 다 볼 수 있게, 마우스를 올리거나 초점이 가면 맨 위로 올려요.
+const RAISED_KINDS = ['photo', 'hero'];
+const RAISE_CLASS = 'hover:z-10 focus-within:z-10';
+
 /**
  * 콜라주에 놓인 조각 하나예요. 종류(kind)에 맞는 조각을 layoutCollage가 정한 자리에 그려요.
  *
  * 호출: Collage가 layout.items를 하나씩 그려요. 쌓이는 순서는 items가 z 순서로 정렬되어 있어서 그리는 순서가 곧 위아래예요.
  * <CollageItem item={item} onOpenPhoto={handleOpenPhoto} onEdit={handleEdit} />
+ *
+ * 의도: 올리는 것은 CSS(z-index)로만 해요. 마우스를 떼면 원래 순서로 돌아가고, 배치(layoutCollage)는 바뀌지 않아요.
  *
  * @param {object} props
  * @param {import('@/utils/layoutCollage').CollageItem} props.item
@@ -30,7 +38,10 @@ export default function CollageItem({ item, onOpenPhoto, onEdit }) {
   const handleOpenPhoto = () => onOpenPhoto(item.photo);
 
   return (
-    <div className="absolute" style={getBoxStyle(item)}>
+    <div
+      className={cn('absolute', RAISED_KINDS.includes(item.kind) && RAISE_CLASS)}
+      style={getBoxStyle(item)}
+    >
       {item.kind === 'hero' && (
         <PostCard
           post={item.post}
