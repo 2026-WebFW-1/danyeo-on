@@ -1,6 +1,6 @@
 import { cn } from '@/utils/cn';
 
-import { CARD_CLASS } from './cardClass';
+import { CARD_CLASS, EXPAND_SCROLL_CLASS, EXPAND_TEXT_CLASS } from './cardClass';
 import CollagePhoto from './CollagePhoto';
 import EditCardButton from './EditCardButton';
 
@@ -19,6 +19,8 @@ import EditCardButton from './EditCardButton';
  *    "…"만 홀로 남은 줄이 생겨요.
  *  - 피그마의 글 상자는 카드보다 52px 좁아요(hero는 본문 폭 400에서 52px). 왼쪽 여백 28px보다 오른쪽 여백이 6px(hero는 4px)
  *    좁은 셈이라서, 줄이 바뀌는 자리가 피그마와 같도록 오른쪽 여백만 줄였어요(글 카드 22px, hero 24px).
+ *  - 콜라주에서 마우스를 올리거나 초점이 가면 줄 수 제한이 풀려 제목과 본문 전체가 보여요(#318). hero는 이때만 높이가
+ *    글에 맞춰 늘어나요. 아주 긴 본문은 본문 칸 안에서 스크롤해요.
  *  - onEdit이 있으면 글 부분 위에 보이지 않는 [고치기] 버튼을 덮어요(EditCardButton). hero의 사진은 그 아래가 아니라
  *    따로 있는 크게 보기 버튼이라 서로 겹치지 않아요. onEdit이 없으면 눌리지 않는 카드예요.
  *
@@ -31,7 +33,13 @@ import EditCardButton from './EditCardButton';
  */
 export default function PostCard({ post, photo = null, isHero = false, onOpenPhoto, onEdit }) {
   return (
-    <article className={cn(CARD_CLASS, 'flex flex-col overflow-clip', isHero && 'size-full')}>
+    <article
+      className={cn(
+        CARD_CLASS,
+        'flex flex-col overflow-clip',
+        isHero && 'size-full group-focus-within/piece:h-auto group-hover/piece:h-auto',
+      )}
+    >
       {isHero && (
         <CollagePhoto
           photo={photo}
@@ -44,18 +52,27 @@ export default function PostCard({ post, photo = null, isHero = false, onOpenPho
         className={cn('relative flex flex-col gap-2 p-7 break-words', isHero ? 'pr-6' : 'pr-5.5')}
       >
         <p className="font-serif text-sm font-bold text-muted">{post.date}</p>
-        <h2 className={cn('text-3xl font-bold text-ink', isHero ? 'line-clamp-1' : 'line-clamp-2')}>
+        <h2
+          className={cn(
+            'text-3xl font-bold text-ink',
+            isHero ? 'line-clamp-1' : 'line-clamp-2',
+            EXPAND_TEXT_CLASS,
+          )}
+        >
           {post.title}
         </h2>
         {post.body.trim() !== '' && (
-          <p
-            className={cn(
-              'text-lg leading-body-lg text-body',
-              isHero ? 'line-clamp-2' : 'line-clamp-3',
-            )}
-          >
-            {post.body}
-          </p>
+          <div className={EXPAND_SCROLL_CLASS}>
+            <p
+              className={cn(
+                'text-lg leading-body-lg text-body',
+                isHero ? 'line-clamp-2' : 'line-clamp-3',
+                EXPAND_TEXT_CLASS,
+              )}
+            >
+              {post.body}
+            </p>
+          </div>
         )}
         {onEdit && <EditCardButton date={post.date} onEdit={onEdit} />}
       </div>
