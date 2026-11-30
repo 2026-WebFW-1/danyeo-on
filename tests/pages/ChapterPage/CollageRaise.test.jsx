@@ -38,8 +38,10 @@ const STICKER_ITEM = { kind: 'sticker', label: '개스타운', size: 'medium' };
 let container;
 let root;
 
-const renderPair = (lower, upper) =>
-  act(async () =>
+// CI는 여러 테스트 파일을 한 브라우저에서 돌려서, 앞 테스트가 남긴 마우스 커서가 조각 위에 있을 수 있어요(#314).
+// 그러면 올리기 전인데도 조각이 올라와 있어서, 그린 뒤에 마우스를 먼저 조각 밖으로 옮겨요.
+const renderPair = async (lower, upper) => {
+  await act(async () =>
     root.render(
       <>
         <div className="relative h-50 w-75">
@@ -51,6 +53,8 @@ const renderPair = (lower, upper) =>
       </>,
     ),
   );
+  await userEvent.hover(container.querySelector('[data-away]'));
+};
 
 const pieces = () => {
   const [lower, upper] = container.firstElementChild.children;
