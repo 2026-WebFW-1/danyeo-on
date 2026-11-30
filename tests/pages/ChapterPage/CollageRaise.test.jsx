@@ -43,10 +43,11 @@ const renderPair = (lower, upper) =>
     root.render(
       <>
         <div className="relative h-50 w-75">
-          <CollageItem item={below(lower)} onOpenPhoto={() => {}} />
-          <CollageItem item={above(upper)} onOpenPhoto={() => {}} />
+          <CollageItem item={below(lower)} onOpenPhoto={() => {}} onEdit={() => {}} />
+          <CollageItem item={above(upper)} onOpenPhoto={() => {}} onEdit={() => {}} />
         </div>
-        <div data-away className="size-20" />
+        {/* 펼쳐진 카드가 덮지 않게 조각들의 오른쪽에 둬요. */}
+        <div data-away className="fixed top-0 left-100 size-20" />
       </>,
     ),
   );
@@ -141,5 +142,62 @@ describe('콜라주에서 마우스를 올린 사진 · 글을 맨 위로 올리
 
     expect(pieces().lower.matches(':hover')).toBe(true);
     expect(getComputedStyle(pieces().lower).zIndex).toBe('auto');
+  });
+});
+
+// 줄 수 제한이 걸려 있으면 글이 칸보다 길어서 잘려요.
+const isClipped = (element) => element.scrollHeight > element.clientHeight + 1;
+const LONG_TEXT = '공항에서 스카이트레인을 타고 다운타운까지 30분. '.repeat(12);
+const LONG_POST = {
+  ...POST,
+  title: '카필라노 흔들다리를 건너고 숲길을 한참 걸은 날 '.repeat(3),
+  body: LONG_TEXT,
+};
+
+describe('콜라주에서 마우스를 올린 글을 끝까지 펼치기 (#318)', () => {
+  test.each([
+    ['메모 카드', { kind: 'memo', text: LONG_TEXT }, 'p'],
+    ['글 카드의 본문', { kind: 'card', post: LONG_POST }, 'p.text-lg'],
+    ['글 카드의 제목', { kind: 'card', post: LONG_POST }, 'h2'],
+    ['hero 카드의 본문', { kind: 'hero', post: LONG_POST, photo: PHOTO }, 'p.text-lg'],
+  ])('%s은(는) 잘려 있다가 마우스를 올리면 끝까지 보여요', async (_name, item, selector) => {
+    await renderPair(item, PHOTO_ITEM);
+    const text = pieces().lower.querySelector(selector);
+
+    expect(isClipped(text)).toBe(true);
+
+    await userEvent.hover(pieces().lower, { position: { x: 50, y: 20 } });
+
+    expect(isClipped(text)).toBe(false);
+  });
+
+  test('마우스를 떼면 다시 잘려요', async () => {
+    await renderPair({ kind: 'memo', text: LONG_TEXT }, PHOTO_ITEM);
+    const text = pieces().lower.querySelector('p');
+
+    await userEvent.hover(pieces().lower, { position: { x: 50, y: 20 } });
+    await moveMouseAway();
+
+    expect(isClipped(text)).toBe(true);
+  });
+
+  test('키보드로 글 카드에 초점이 가도 끝까지 보여요', async () => {
+    await renderPair({ kind: 'card', post: LONG_POST }, PHOTO_ITEM);
+    const piece = pieces().lower;
+
+    await act(async () => piece.querySelector('button').focus());
+
+    expect(isClipped(piece.querySelector('p.text-lg'))).toBe(false);
+  });
+
+  test('아주 긴 글은 카드가 끝없이 길어지지 않고 본문 칸 안에서 스크롤해요', async () => {
+    await renderPair({ kind: 'memo', text: LONG_TEXT.repeat(10) }, PHOTO_ITEM);
+    const scroller = pieces().lower.querySelector('p').parentElement;
+
+    await userEvent.hover(pieces().lower, { position: { x: 50, y: 20 } });
+
+    expect(getComputedStyle(scroller).overflowY).toBe('auto');
+    expect(scroller.clientHeight).toBeLessThanOrEqual(360);
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
   });
 });
