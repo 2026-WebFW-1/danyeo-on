@@ -6,7 +6,7 @@ import { userEvent } from 'vitest/browser';
 import CollageItem from '@/pages/ChapterPage/CollageItem';
 import '@/styles/global.css';
 
-// 콜라주에서 마우스를 올린 사진을 맨 위로 올리기(#318).
+// 콜라주에서 마우스를 올린 사진 · 글을 맨 위로 올리기(#318).
 // 실제 스타일(global.css)을 읽고, 두 조각이 겹친 곳에서 맨 위에 있는 요소가 무엇인지 봐요.
 
 const PHOTO = { id: 'p1', fileKey: 'public:/photos/tokyo-1.webp' };
@@ -33,6 +33,7 @@ const PHOTO_ITEM = { kind: 'photo', photo: PHOTO };
 const HERO_ITEM = { kind: 'hero', post: POST, photo: PHOTO };
 const CARD_ITEM = { kind: 'card', post: POST };
 const MEMO_ITEM = { kind: 'memo', text: '수상비행기 터미널 앞에서' };
+const STICKER_ITEM = { kind: 'sticker', label: '개스타운', size: 'medium' };
 
 let container;
 let root;
@@ -82,7 +83,7 @@ afterEach(async () => {
   container.remove();
 });
 
-describe('콜라주에서 마우스를 올린 사진을 맨 위로 올리기 (#318)', () => {
+describe('콜라주에서 마우스를 올린 사진 · 글을 맨 위로 올리기 (#318)', () => {
   test('마우스를 올리기 전에는 나중에 그린 조각이 위예요', async () => {
     await renderPair(PHOTO_ITEM, CARD_ITEM);
 
@@ -125,11 +126,20 @@ describe('콜라주에서 마우스를 올린 사진을 맨 위로 올리기 (#3
   test.each([
     ['글 카드', CARD_ITEM],
     ['메모 카드', MEMO_ITEM],
-  ])('%s는 마우스를 올려도 올라오지 않아요', async (_name, item) => {
+  ])('가려진 %s에 마우스를 올려도 맨 위로 와요', async (_name, item) => {
     await renderPair(item, PHOTO_ITEM);
 
     await hoverLower();
 
-    expect(isOnTopAtOverlap(pieces().upper)).toBe(true);
+    expect(isOnTopAtOverlap(pieces().lower)).toBe(true);
+  });
+
+  test('스티커는 마우스를 올려도 순서가 그대로예요', async () => {
+    await renderPair(STICKER_ITEM, PHOTO_ITEM);
+
+    await userEvent.hover(pieces().lower, { position: { x: 10, y: 10 } });
+
+    expect(pieces().lower.matches(':hover')).toBe(true);
+    expect(getComputedStyle(pieces().lower).zIndex).toBe('auto');
   });
 });

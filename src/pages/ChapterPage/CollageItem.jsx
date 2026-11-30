@@ -17,8 +17,9 @@ function getBoxStyle({ x, y, width, height, rotate }) {
   };
 }
 
-// 사진이 든 조각(사진 · hero 카드)이에요. 겹쳐서 가려진 사진을 다 볼 수 있게, 마우스를 올리거나 초점이 가면 맨 위로 올려요.
-const RAISED_KINDS = ['photo', 'hero'];
+// 사진과 글 조각이에요. 겹쳐서 가려진 사진 · 글을 다 볼 수 있게, 마우스를 올리거나 초점이 가면 맨 위로 올려요.
+// 스티커는 다른 조각 위에 붙이는 이름표라서 올리지 않아요.
+const RAISED_KINDS = ['photo', 'hero', 'card', 'memo'];
 const RAISE_CLASS = 'hover:z-10 focus-within:z-10';
 
 /**
