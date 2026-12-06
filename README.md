@@ -2,6 +2,8 @@
 
 2026 웹프레임워크1 팀 프로젝트 · 여행 기록을 동선으로 공유하는 웹 서비스
 
+<a href="docs/images/poster.webp"><img src="docs/images/poster.webp" alt="다녀온. 포스터: 홈, 사진 올리기, 지도 재생, Places와 챕터, n년 전 오늘 화면을 쓰는 순서대로 소개" width="480"></a>
+
 사진을 올리면 촬영 시각과 위치를 읽어 여행으로 묶고, 그 동선을 지도 · 기록 · 여권 화면으로 보여 줘요.
 
 - 배포: https://danyeo-on.vercel.app (`main` 기준)
