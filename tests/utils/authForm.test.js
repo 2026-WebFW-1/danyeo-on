@@ -5,6 +5,7 @@ import {
   getSafeRedirect,
   getScreenName,
   getSignInErrorMessage,
+  isServerSideError,
   isValidEmail,
 } from '@/utils/authForm';
 
@@ -108,5 +109,26 @@ describe('getSignInErrorMessage', () => {
     expect(getSignInErrorMessage(error)).toBe(
       '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요',
     );
+  });
+});
+
+describe('isServerSideError', () => {
+  test.each([
+    ['Cloudflare 526(#327)', { status: 526 }],
+    ['서버 오류', { status: 500 }],
+    ['네트워크 실패(status 0)', { status: 0 }],
+    ['모양을 모르는 오류', new Error('boom')],
+    ['없음', undefined],
+  ])('%s면 서버 쪽 문제예요', (_name, error) => {
+    expect(isServerSideError(error)).toBe(true);
+  });
+
+  test.each([
+    ['비밀번호 틀림', { code: 'invalid_credentials', status: 400 }],
+    ['메일 인증 전', { code: 'email_not_confirmed', status: 400 }],
+    ['요청이 너무 많음', { code: 'over_request_rate_limit', status: 429 }],
+    ['401', { status: 401 }],
+  ])('%s처럼 서버가 답한 4xx는 서버 쪽 문제가 아니에요', (_name, error) => {
+    expect(isServerSideError(error)).toBe(false);
   });
 });

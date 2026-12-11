@@ -73,3 +73,18 @@ export function getSignInErrorMessage(error) {
   }
   return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요';
 }
+
+/**
+ * 로그인 실패가 서버 쪽 문제인지 봐요. 그러면 로그인 화면이 폼 대신 서버 에러 카드를 보여 줘요.
+ *  - 5xx: Supabase 인스턴스가 켜지는 동안 Cloudflare가 526을 준 적이 있어요(#327).
+ *  - status가 없거나 0: 응답을 못 받은 경우(네트워크 끊김 등)예요.
+ *  - 4xx는 서버가 답한 것이라 폼 아래 한 줄(getSignInErrorMessage)로 둬요.
+ * @param {{ code?: string, status?: number } | null | undefined} error Supabase AuthError
+ * @returns {boolean}
+ */
+export function isServerSideError(error) {
+  if (error?.code === EMAIL_NOT_CONFIRMED_CODE || error?.code === INVALID_CREDENTIALS_CODE) {
+    return false;
+  }
+  return !(error?.status >= 400 && error?.status < 500);
+}

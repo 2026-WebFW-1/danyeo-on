@@ -4,11 +4,17 @@ import { Navigate, useSearchParams } from 'react-router';
 import SessionCheckScreen from '@/components/layout/SessionCheckScreen';
 import { DEMO_PASSWORD, REDIRECT_PARAM } from '@/constants/auth';
 import { useAuthStore } from '@/stores/authStore';
-import { getSafeRedirect, getScreenName, getSignInErrorMessage } from '@/utils/authForm';
+import {
+  getSafeRedirect,
+  getScreenName,
+  getSignInErrorMessage,
+  isServerSideError,
+} from '@/utils/authForm';
 
 import DemoLoginButtons from './DemoLoginButtons';
 import LoginForm from './LoginForm';
 import LoginNotice from './LoginNotice';
+import ServerErrorNotice from './ServerErrorNotice';
 
 // 요청 중인 버튼을 가리키는 값. 데모 버튼은 자기 이메일을 써요.
 const FORM_KEY = 'form';
@@ -29,6 +35,7 @@ const FORM_KEY = 'form';
  * 주의할 것들:
  *  - 요청 중엔 모든 버튼을 끕니다. 폼과 데모 버튼을 같이 누르면 늦게 끝난 쪽 계정으로 바뀔 수 있습니다.
  *  - 서버 원문(영어)은 보여 주지 않고 getSignInErrorMessage의 문장만 씁니다.
+ *  - 서버 쪽 실패(5xx, 응답 없음)는 폼 대신 ServerErrorNotice 카드를 보여 줍니다(#328).
  *  - 가입 화면은 없습니다(#81). 피그마 12에 디자인이 없어서 따로 이슈로 둡니다.
  *
  * 피그마: 12a https://www.figma.com/design/gwBUdHoYY9mr6JtNbvCsxY/danyeo-on?node-id=194-586
@@ -40,6 +47,7 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
   const [pendingKey, setPendingKey] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [isServerDown, setIsServerDown] = useState(false);
 
   const redirectParam = searchParams.get(REDIRECT_PARAM);
   const redirectTo = getSafeRedirect(redirectParam);
@@ -59,7 +67,11 @@ export default function LoginPage() {
     try {
       await signIn(email, password);
     } catch (error) {
-      setErrorMessage(getSignInErrorMessage(error));
+      if (isServerSideError(error)) {
+        setIsServerDown(true);
+      } else {
+        setErrorMessage(getSignInErrorMessage(error));
+      }
       setPendingKey(null);
     }
   };
@@ -76,24 +88,30 @@ export default function LoginPage() {
           </p>
         </header>
 
-        <LoginForm
-          isPending={pendingKey === FORM_KEY}
-          isDisabled={pendingKey !== null}
-          onSubmit={(email, password) => handleSignIn(email, password, FORM_KEY)}
-        />
+        {isServerDown ? (
+          <ServerErrorNotice onRetry={() => setIsServerDown(false)} />
+        ) : (
+          <>
+            <LoginForm
+              isPending={pendingKey === FORM_KEY}
+              isDisabled={pendingKey !== null}
+              onSubmit={(email, password) => handleSignIn(email, password, FORM_KEY)}
+            />
 
-        {errorMessage && (
-          <p role="alert" className="-mt-4 text-center text-md text-accent">
-            {errorMessage}
-          </p>
-        )}
+            {errorMessage && (
+              <p role="alert" className="-mt-4 text-center text-md text-accent">
+                {errorMessage}
+              </p>
+            )}
 
-        {import.meta.env.DEV && (
-          <DemoLoginButtons
-            pendingEmail={pendingKey}
-            isDisabled={pendingKey !== null}
-            onPick={(email) => handleSignIn(email, DEMO_PASSWORD, email)}
-          />
+            {import.meta.env.DEV && (
+              <DemoLoginButtons
+                pendingEmail={pendingKey}
+                isDisabled={pendingKey !== null}
+                onPick={(email) => handleSignIn(email, DEMO_PASSWORD, email)}
+              />
+            )}
+          </>
         )}
       </div>
     </main>
